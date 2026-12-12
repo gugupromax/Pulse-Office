@@ -12,3 +12,5 @@ $PulseContentPackExecutables = @('Pulse.Content.exe', 'Pulse.Document.exe')
 $PulseAiPackExecutables = @('Pulse.AI.exe')
 $PulsePackExecutables = $PulseContentPackExecutables + $PulseAiPackExecutables
 $PulseSignedExecutables = @($PulsePackExecutables + $PulseReleaseExecutables | Select-Object -Unique)
+$PulseWorkbenchExecutables = @('pulse.exe', 'Pulse.Preview.exe', 'Pulse.AI.exe', 'Pulse.Content.exe', 'Pulse.Document.exe',
+    'pulse_elevated.exe', 'pulse_shell.exe', 'pulse_hotkey_broker.exe')

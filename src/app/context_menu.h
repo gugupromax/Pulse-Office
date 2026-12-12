@@ -1,3 +1,4 @@
+// Modified from Pulse v1.0.62 for file context actions and explicit preview. See NOTICE.
 // context_menu.h — Built-in Fluent context menu verbs (stage 1B-2).
 //
 // Built-in verbs only; third-party IContextMenu stays in pulse_shell and is
@@ -127,7 +128,7 @@ enum MenuCmd : int {
     CmdUnlockDrive = 3902,      // BitLocker-locked drive: 解锁
     CmdMapNetworkDrive = 3903,  // a share, or This PC background: 映射网络驱动器
     CmdUnpinNetwork = 3904,     // Network view: remove the selected pins
-    CmdCompressZip = 3905,      // toolbar 压缩: the selection into a .zip beside it
+    CmdCompressZip = 3905,      // selection into a .zip beside it
     CmdToggleFolderSizes = 3906, // toolbar 文件夹大小: size folders on their own (AppPrefs::folder_size_auto)
     CmdStageToTray = 3907,      // 加入暂存区 (Ctrl+Shift+S): the selection onto the staging tray
     CmdCloudKeep = 3908,        // Cloud Files selection: 始终保留在此设备上 (fs/cloud_pin.h)
@@ -159,6 +160,14 @@ enum MenuCmd : int {
     // 复制到 / 移动到 ▸ 选择文件夹…: any folder, picked.
     CmdCopyToPicked = 5064,
     CmdMoveToPicked = 5065,
+    CmdOfficeEdit = 5066,
+    CmdOfficeOcr = 5067,
+    CmdOfficeImageConvert = 5068,
+    CmdOfficeExtract = 5069,
+    CmdOfficeTextConvert = 5070,
+    CmdOfficeDocumentConvert = 5071,
+    CmdBrowseSevenZip = 5072,
+    CmdWorkbenchGlobalSearch = 5073,
     // Selection chip ⋯: 用 <pinned app> 打开 (+ index into AppPrefs::toolbar_apps)
     // and 固定到工具栏 ▸ <suggested app> (+ index into the suggestions listed).
     CmdToolbarAppBase = 5100,

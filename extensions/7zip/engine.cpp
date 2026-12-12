@@ -696,6 +696,8 @@ Status OpenFile(const fs::path& path, const Cancelled& cancelled, PasswordState&
                 if (handler->lower == L"gzip" && Lower(path.extension().wstring()) == L".tgz") name += L".tar";
             }
             const auto inner_ext = Extension(name);
+            const bool split_archive = handler->lower == L"split" &&
+                (inner_ext == L"7z" || inner_ext == L"zip" || inner_ext == L"rar" || inner_ext == L"tar");
             const bool archive_inside = handler->lower == L"split" || inner_ext == L"tar" ||
                 std::any_of(Handlers().begin(), Handlers().end(), [&](const Handler& h) {
                     return !IsWrapper(h.lower) && std::find(h.extensions.begin(), h.extensions.end(), inner_ext) != h.extensions.end();
@@ -724,7 +726,11 @@ Status OpenFile(const fs::path& path, const Cancelled& cancelled, PasswordState&
                     }
                     if (status == Status::Cancelled || status == Status::NeedPassword ||
                         status == Status::WrongPassword || status == Status::LimitReached) return status;
+                    if (split_archive) return status == Status::Unsupported ? Status::InvalidArchive : status;
                 }
+                // A prefix of a numbered archive is not a successful extraction.
+                // Generic split files (e.g. notes.txt.001) can still be joined.
+                if (split_archive) return Status::InvalidArchive;
             }
         }
         out.archive = std::move(archive);

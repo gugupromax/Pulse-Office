@@ -1,3 +1,4 @@
+// Modified from Pulse v1.0.62 for file context actions and explicit preview. See NOTICE.
 #include "picker_saved_followup.h"
 #include "../common/picker_save_request.h"
 #include "win_e_fast_entry.h"
@@ -233,6 +234,9 @@ namespace pulse::app { bool RunMediaColumnResizeCapture(); }
 #pragma comment(lib, "uxtheme.lib")
 #pragma comment(lib, "psapi.lib")
 #include "app_internal.h"
+#include "office_file_panel.h"
+#include "office_todo.h"
+#include "office_system_panel.h"
 #include "extensions/native/command_contributions.h"
 #include "app_network_page.h"
 #include "cloud_download.h"
@@ -1124,6 +1128,8 @@ bool pulse::PrepareSessionForUpdate(AppState& s) {
 // destroyed and takes only its own state along; the last window hides to the
 // tray when Pulse keeps running in the background, otherwise it exits.
 static void CloseMainWindow(AppState& s) {
+    if (!CanCloseOfficeFilePanel(s)) return;
+    CloseOfficeFilePanel(s);
     const HWND hwnd = s.hwnd;
     if (!s.core.windows.IsLastWindow(hwnd)) {
         // Pinned tabs outlive their window: they join the window used next.
@@ -1240,6 +1246,11 @@ static void HandOffAtExit(AppState& s, HWND hwnd) {
 // one last so its WM_DESTROY stops the services (it skips the session write).
 // `s` may be gone once its window is destroyed; only the snapshot is used.
 static void ExitPulse(AppState& s) {
+    bool close_allowed = true;
+    app::ForEachWindowSharingCore(s, [&](AppState& window) {
+        if (close_allowed) close_allowed = CanCloseOfficeFilePanel(window);
+    });
+    if (!close_allowed) return;
     if (!s.updateSessionPrepared) SaveWindowSession(s, s.hwnd, true);
     s.core.open_failure_notice.Clear();
     s.core.exiting = true;  // these closes are not undoable (closed_windows)
@@ -1544,10 +1555,8 @@ static void StartSearchServices(AppState& s) {
     if (s.isolatedTest || s.shot.active) return;
     const HWND service_window = ServiceWindow(s);
     // Search off: no index client, so nothing starts the service or a helper.
-    if (s.appPrefs.search_enabled) s.index.Start(service_window, WM_INDEX_NOTIFY, WM_INDEX_SEARCH);
-    StartChangeTracking(s);
+    s.folderSizes.SetIndexEnabled(false);
     if (s.appPrefs.search_enabled) {
-        s.networkIndex.Start(service_window, WM_NETWORK_INDEX_NOTIFY, WM_NETWORK_INDEX_SEARCH);
         s.contentSearch.Start(service_window, WM_CONTENT_SEARCH, s.contentIndexObserver ? index::ContentAgentMode::Observer : index::ContentAgentMode::Instant);
     }
     s.duplicateSearch.Start(service_window, WM_DUPLICATE_SCAN, false);
@@ -1763,6 +1772,8 @@ LRESULT CALLBACK WndProcImpl(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam, 
             s->savedSearches.Load();
             SyncSavedSearchSidebar(*s);
             s->places.Load();
+            if (!s->isolatedTest && !s->shot.active && !s->menushot)
+                office::StartPopupMonitoring(false);
             if (!s->isolatedTest || s->isolatedTestPersist)
                 app::AliasStore::Instance().Load(app::GetPulseDataDir() + L"\\aliases.json");
             app::AliasStore::PinyinHook() = [](std::wstring_view name, std::wstring_view query) {
@@ -2001,8 +2012,22 @@ LRESULT CALLBACK WndProcImpl(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam, 
                 });
             }
             pulse::extensions::native::WarmCommandProjectionCache(*s);
-            pulse::extensions::native::WarmSevenZipMenuPreferences(*s);
             RefreshSidebarModel(*s);
+#ifdef PULSE_WITH_TEST_HOOKS
+            if (s->isolatedTest) {
+                // Fixture-only: drive the same functions the sidebar rows call
+                // when synthetic mouse input is unavailable (e.g. a test host).
+                wchar_t todo_action[1024]{};
+                if (GetEnvironmentVariableW(L"PULSE_TEST_TODO_ACTION", todo_action,
+                                            ARRAYSIZE(todo_action)) > 0) {
+                    const std::wstring action(todo_action);
+                    if (action.starts_with(L"add:"))
+                        office::AddTodoText(*s, action.substr(4));
+                    else if (action.starts_with(L"toggle:"))
+                        office::ActivateTodo(*s, L"pulse:todo:" + action.substr(7));
+                }
+            }
+#endif
             if (s->appPrefs.persist) QueueTagAds(*s, {});
             RequestRecycleOccupancy(*s);
             RequestNetworkLocations(*s);
@@ -4425,6 +4450,7 @@ LRESULT CALLBACK WndProcImpl(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam, 
             }
         }
         if (last_window) {
+            office::StopPopupMonitoring();
             pulse::extensions::SetPackageAssociationsCleanupHook(nullptr);
             pulse::extensions::native::ShutdownAssociationsHost();
             extensions::PrepareShutdown();
@@ -5939,10 +5965,6 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, LPWSTR, int nCmdShow) {
         OleUninitialize();
         return 2;
     }
-    desktop_takeover::RecoverOrphanedTakeover(
-        extensions::native::BackgroundPackageEnabled(),
-        desktop_takeover::kDefaultRecordKey,
-        !state.isolatedTest);
     extensions::native::StartBackgroundPackages(state);
     if (!state.isolatedTest && !start_in_tray) {
         state.tray_controller.SetVisible(WantsTrayIcon(state, state.hidden_to_tray));
@@ -5954,7 +5976,6 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, LPWSTR, int nCmdShow) {
         if (const size_t at = message.find(L"{names}"); at != std::wstring::npos) message.replace(at, 7, names);
         state.notification_toast.Show(hwnd, l10n::Get(l10n::StringId::ExtensionCrashDisabledTitle), message);
     }
-    if (!state.isolatedTest) pulse::StartArchivePluginMigrationNotice(hwnd);
 
 
 #ifdef PULSE_WITH_TEST_HOOKS
@@ -6061,8 +6082,12 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, LPWSTR, int nCmdShow) {
             // check of 始终保留 / 释放空间 on a fixture folder).
             wchar_t menu_run[16]{};
             if (ok && GetEnvironmentVariableW(L"PULSE_TEST_MENU_RUN", menu_run, ARRAYSIZE(menu_run)) > 0) {
-                DispatchMenuCommand(state, _wtoi(menu_run));
-                const ULONGLONG until = GetTickCount64() + 3000;
+                const int command = _wtoi(menu_run);
+                DispatchMenuCommand(state, command);
+                const ULONGLONG until = GetTickCount64() +
+                    (state.isolatedTest && command == app::CmdOfficeDocumentConvert ? 180000 :
+                     state.isolatedTest && (command == app::CmdOfficeOcr || command == app::CmdOfficeImageConvert ||
+                                            command == app::CmdOfficeTextConvert) ? 15000 : 3000);
                 while (GetTickCount64() < until) {
                     MSG pending;
                     while (PeekMessageW(&pending, nullptr, 0, 0, PM_REMOVE)) {
@@ -6295,6 +6320,11 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, LPWSTR, int nCmdShow) {
 #endif
     if (state.shot.active) {
 #ifdef PULSE_WITH_TEST_HOOKS
+        wchar_t system_tool[64]{};
+        if (state.isolatedTest && GetEnvironmentVariableW(L"PULSE_TEST_DATA_DIR", nullptr, 0) &&
+            GetEnvironmentVariableW(L"PULSE_TEST_SYSTEM_TOOL", system_tool, ARRAYSIZE(system_tool))) {
+            if (WaitForShotReady(state)) office::ShowSystemPanel(state, system_tool);
+        }
         std::vector<wchar_t> layout_shortcut_output(32768);
         if (state.isolatedTest && GetEnvironmentVariableW(L"PULSE_TEST_DATA_DIR", nullptr, 0) &&
             GetEnvironmentVariableW(L"PULSE_TEST_DOUBLE_CTRL_SETTINGS", layout_shortcut_output.data(),

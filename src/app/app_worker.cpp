@@ -99,7 +99,8 @@ void WorkerPool::CancelGeneration(uint64_t generation) {
 uint64_t WorkerPool::Refresh(const std::wstring& path, ui::SortColumn col,
                              ui::SortDirection dir, int group_by,
                              std::shared_ptr<const FolderSizeLookup> folder_sizes,
-                             FolderSortMode folders, WorkItem::AuthorizedListing authorized_listing) {
+                             FolderSortMode folders, WorkItem::AuthorizedListing authorized_listing,
+                             bool read_net_cache) {
     const bool network_job = fs::NeedsBoundedEnumeration(path);
     std::lock_guard<std::mutex> lock(mutex_);
     uint64_t gen = ++global_gen_;
@@ -118,6 +119,7 @@ uint64_t WorkerPool::Refresh(const std::wstring& path, ui::SortColumn col,
     queue_ = std::move(filtered);
     WorkItem work{ path, key, gen, col, dir };
     work.network_job = network_job;
+    work.read_net_cache = read_net_cache && fs::IsUncPath(path) && !authorized_listing;
     work.authorized_listing = std::move(authorized_listing);
     // Only requests already queued together share physical work. A refresh
     // superseding the same presentation always starts a fresh batch.
@@ -544,13 +546,29 @@ void WorkerPool::WorkerThread() {
         }
         const auto started = GetTickCount64();
         diagnostics::runtime::Event("navigation_start", {{"generation", item.generation}, {"load_paths", item.load_paths}});
-        WorkResult res = Process(item);
-        {
+        const auto current = [&] {
             std::lock_guard lock(mutex_);
             const auto it = current_gen_.find(item.request_key);
-            if (!running_ || it == current_gen_.end() || it->second != item.generation)
-                res.cancelled = true;
+            return running_ && it != current_gen_.end() && it->second == item.generation;
+        };
+        if (item.read_net_cache && callback_ && current()) {
+            try {
+                uint64_t unix_sec = 0;
+                auto snapshot = fs::LoadNetSnapshot(item.path, &unix_sec);
+                if (snapshot && current()) {
+                    WorkResult cached{};
+                    cached.path = item.path;
+                    cached.generation = item.generation;
+                    cached.snapshot = std::move(snapshot);
+                    cached.net_cache_unix = unix_sec;
+                    callback_(std::move(cached));
+                }
+            } catch (...) {
+                // Cache failure must not stop the live listing.
+            }
         }
+        WorkResult res = Process(item);
+        if (!current()) res.cancelled = true;
         diagnostics::runtime::Event("navigation_end", {{"generation", item.generation},
             {"cancelled", res.cancelled}, {"error", res.error},
             {"entries", res.snapshot ? res.snapshot->size() : 0},

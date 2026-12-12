@@ -70,6 +70,7 @@ uint64_t trust_check_sequence = 0;
 uint64_t generation = 0;
 uint64_t manifest_generation = 0;
 
+
 bool LocalDrivePath(const std::filesystem::path& path) {
     const auto root = path.root_name().wstring();
     if (root.size() != 2 || root[1] != L':') return false;
@@ -125,7 +126,7 @@ void StartAudit(bool isolated) {
         return;
     }
     const auto root = std::filesystem::path(base) /
-        (isolated ? std::filesystem::path(L"extension-audit") : std::filesystem::path(L"Pulse") / L"extension-audit");
+        (isolated ? std::filesystem::path(L"extension-audit") : std::filesystem::path(L"PulseWorkbench") / L"extension-audit");
     try { StartPersistentExtensionAudit(root.wstring()); }
     catch (...) { SetPersistentExtensionAuditStartupFailure(false); }
 }
@@ -191,6 +192,12 @@ std::wstring PackageNativePath(size_t package) {
     return package < packages.size() ? packages[package].native_path : std::wstring{};
 }
 bool PackageEnabled(size_t package) { return package < packages.size() && packages[package].enabled; }
+bool HasArchiveCommands() {
+    for (const auto& package : packages)
+        if (package.enabled && !package.trust_revoked && package.manifest.id == "pulse.7zip" && package.manifest.native)
+            return true;
+    return false;
+}
 void SetPackageEnabled(size_t package, bool enabled) {
     if (package >= packages.size()) return;
     if (enabled && (shutting_down || packages[package].trust_revoked)) return;
@@ -259,12 +266,16 @@ StartupResult PrepareStartup(int argc, wchar_t** argv) {
         const DWORD length = GetEnvironmentVariableW(isolated ? L"PULSE_TEST_DATA_DIR" : L"LOCALAPPDATA", base, 32768);
         if (!length || length >= 32768) return {};
         const auto root = std::filesystem::path(base) /
-            (isolated ? std::filesystem::path(L"extensions") : std::filesystem::path(L"Pulse") / L"extensions");
+            (isolated ? std::filesystem::path(L"extensions") : std::filesystem::path(L"PulseWorkbench") / L"extensions");
         if (!root.is_absolute()) return {};
         std::error_code error;
         // Developer folder packages load even before anything was installed from the store.
         if (!std::filesystem::exists(root / L"registry.json", error) &&
-            !(devmode::Enabled(root) && !devmode::ReadRegistry(root).empty())) return {};
+            !(devmode::Enabled(root) && !devmode::ReadRegistry(root).empty())) {
+            if (!SyncCallers()) return Fail("Cannot establish package identities.");
+            if (!packages.empty()) StartAudit(isolated);
+            return {};
+        }
         discovered_store = root.wstring();
         manifest_path = discovered_store.c_str();
         store_mode = true;

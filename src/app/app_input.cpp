@@ -1,3 +1,4 @@
+// Modified from Pulse v1.0.62 to give file selection priority for Space. See NOTICE.
 #include "../ui/settings_page_ids.h"
 #include "extensions/native/command_contributions.h"
 #include "pane_layout_controls.h"
@@ -38,6 +39,8 @@
 #include "window_arrange_ui.h"
 #include "app_updates.h"
 #include "app_internal.h"
+#include "office_todo.h"
+#include "office_system_tools.h"
 #include "button_press_hover.h"
 #include "global_search_controller.h"
 #include "selection_caps.h"
@@ -3801,6 +3804,14 @@ static LRESULT DispatchLButtonDown(AppState* s, HWND hwnd, UINT msg, WPARAM wPar
             return 0;
         }
         if (HandlePaneLayoutClick(*s, hit)) return 0;
+        if (hit.region == ui::HitTestResult::SidebarItem && office::IsTodoPath(hit.path)) {
+            office::ActivateTodo(*s, hit.path);
+            return 0;
+        }
+        if (hit.region == ui::HitTestResult::SidebarItem && office::IsSystemToolPath(hit.path)) {
+            office::OpenSystemTool(*s, hit.path);
+            return 0;
+        }
         if (s->undoHistoryOpen && hit.region != ui::HitTestResult::UndoHistoryRow &&
             hit.region != ui::HitTestResult::UndoHistorySurface && hit.region != ui::HitTestResult::StatusUndoHistory &&
             hit.region != ui::HitTestResult::StatusUndo && hit.region != ui::HitTestResult::StatusRedo) {
@@ -4789,6 +4800,8 @@ static LRESULT DispatchLButtonDown(AppState* s, HWND hwnd, UINT msg, WPARAM wPar
                 POINT point{ mx, my };
                 ClientToScreen(hwnd, &point);
                 ShowQuickAccessAddMenu(*s, point);
+            } else if (hit.sidebar_action == ui::SidebarAddAction::AddTodo) {
+                office::AddTodo(*s);
             }
         } else if (hit.region == ui::HitTestResult::SidebarHeader) {
             // Arm the header drag; a release without movement still folds the
@@ -5938,6 +5951,11 @@ LRESULT HandleRButtonUp(AppState* s, HWND hwnd, UINT msg, WPARAM wParam, LPARAM 
                    IsDriveRootPath(hit.path)) {
             ShowSidebarDriveMenu(*s, hit.path, sp);
             shown = true;
+        } else if (hit.region == ui::HitTestResult::SidebarItem && office::IsSystemToolPath(hit.path)) {
+            return 0;
+        } else if (hit.region == ui::HitTestResult::SidebarItem && office::IsTodoPath(hit.path)) {
+            office::ShowTodoMenu(*s, hit.path, sp);
+            shown = true;
         } else if (hit.region == ui::HitTestResult::SidebarItem) {
             // The 项目 row of the repository the tab is in: its Git menu.
             if (ShowGitProjectMenu(*s, hit.path, sp)) {
@@ -6533,8 +6551,7 @@ LRESULT HandleKeyDown(AppState* s, HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
                 EnsureRowVisible(*s, *tab, focus);
             }
         } else if (wParam == VK_SPACE) {
-            // A hover card up: Space opens its file, not the selection.
-            if (!OpenHoverPreviewInQuickLook(*s)) ToggleQuickPreview(*s);
+            ToggleQuickPreview(*s);
         } else if (ctrl && shift && wParam == L'A') {
             DispatchMenuCommand(*s, app::CmdSelectWildcard);
         } else if (ctrl && wParam == L'A') {

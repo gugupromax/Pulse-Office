@@ -105,6 +105,34 @@ int main() {
     if (locked_file != INVALID_HANDLE_VALUE) CloseHandle(locked_file);
     Check(api.release(api.context, blocked.id) == PULSE_OK && Wait([&] { return !adapter.CallbackActive(); }) &&
         !std::filesystem::exists(blocked.path), "explicit retry cleans after file lock released");
+    Created pending;
+    api.create(api.context, Text(text), Created::Callback, &pending);
+    const bool created_pending = Wait([&] { return pending.done.load(); }) && pending.status == PULSE_OK;
+    Check(created_pending, "create cancel cleanup fixture");
+    if (created_pending) {
+        const auto child = pending.path / L"payload";
+        std::filesystem::create_directory(child);
+        std::ofstream(child / L"member.txt") << "staged";
+        HANDLE reader = CreateFileW(child.c_str(), FILE_READ_ATTRIBUTES,
+            FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING,
+            FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
+        Check(reader != INVALID_HANDLE_VALUE, "open a delete-sharing directory reader");
+        Check(api.cancel(api.context, pending.id) == PULSE_OK && api.release(api.context, pending.id) == PULSE_OK,
+              "cancel and release without blocking the directory reader");
+        if (reader != INVALID_HANDLE_VALUE) {
+            Check(Wait([&] {
+                FILE_STANDARD_INFO info{};
+                return GetFileInformationByHandleEx(reader, FileStandardInfo, &info, sizeof(info)) && info.DeletePending;
+            }), "stage child actually reached delete-pending while the reader was open");
+            // Give the cleanup worker a turn to attempt the parent disposition.
+            Sleep(100);
+            CloseHandle(reader);
+        }
+        const bool removed = Wait([&] { return !adapter.CallbackActive(); }) && !std::filesystem::exists(pending.path);
+        Check(removed, "cancelled stage disappears after the last reader closes, without a second release");
+        if (!removed && api.release(api.context, pending.id) == PULSE_OK)
+            Wait([&] { return !adapter.CallbackActive(); }); // drain test-owned handles before fixture teardown
+    }
     Created ready; api.create(api.context, Text(text), Created::Callback, &ready); Check(Wait([&] { return ready.done.load(); }) && ready.status == PULSE_OK, "create writer-owned stage");
     std::ofstream(ready.path / L"unfinished.txt") << "writer";
     adapter.Close(); Check(std::filesystem::exists(ready.path / L"unfinished.txt"), "Close preserves writer files");

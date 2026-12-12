@@ -22,6 +22,12 @@ def sources(base):
         path = repo / relative
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text('isolated fixture license\n')
+    for pattern, _ in installer.DEFAULT_LAYOUT:
+        if '{build}' not in pattern and not pattern.endswith('/*'):
+            path = repo / pattern
+            path.parent.mkdir(parents=True, exist_ok=True)
+            if not path.exists():
+                path.write_text('isolated fixture notice\n')
     builds = {}
     for architecture, machine in dialog.MACHINES.items():
         build = base / ('build-' + architecture)
@@ -30,7 +36,8 @@ def sources(base):
         names.update(Path(pattern).name for pattern, _ in installer.DEFAULT_LAYOUT
                      if pattern.startswith('{build}/') and not pattern.endswith('/*'))
         for name in names:
-            image(build / name, machine=machine, normal=['kernel32.dll'])
+            imports = ['kernel32.dll'] + (['pulse_office_archive.dll'] if name == 'pulse.exe' else [])
+            image(build / name, machine=machine, normal=imports)
         for group in ('LumaText', 'PDFium'):
             folder = build / 'licenses' / group
             folder.mkdir(parents=True)
@@ -78,6 +85,44 @@ class DualDialogPayloadTest(unittest.TestCase):
         self.base = Path(self.temporary.name)
         self.repo, self.builds = sources(self.base)
         self.output = self.base / 'installed'
+
+    def test_archive_runtime_completeness(self):
+        build = self.builds['x64']
+        # The Office fallback and extension are loaded by path, not through PE imports.
+        image(build / 'pulse.exe', normal=['kernel32.dll'])
+        for name in dialog.ARCHIVE_COMPONENTS:
+            image(build / name, normal=['kernel32.dll'])
+        notices = build / 'licenses' / '7-Zip'
+        notices.mkdir()
+        for name in ('License.txt', 'NOTICE.txt'):
+            (notices / name).write_text('fixture notice')
+        items = installer.collect(self.repo, build)
+        pointer = installer.package_app_runtime_only(self.repo, build, self.output, 'test', items)
+        directory = self.output / pointer['directory']
+        metadata = directory / 'manifest.json'
+        original = metadata.read_bytes()
+        manifest = json.loads(original)
+        for missing, error in (('pulse_7zip_worker.exe', 'incomplete archive runtime'),
+                               ('licenses/7-Zip/NOTICE.txt', 'archive runtime license missing')):
+            with self.subTest(missing=missing):
+                metadata.write_text(json.dumps(dict(manifest, files=[
+                    item for item in manifest['files'] if item['path'] != missing])))
+                with self.assertRaisesRegex(dialog.PackageError, error):
+                    dialog.verify(directory, False, app_runtime=True)
+        metadata.write_bytes(original)
+        self.assertEqual(dialog.verify(directory, app_runtime=True)['schema'], 4)
+
+    def test_office_runtime_is_collected_outside_flat_app_runtime(self):
+        build = self.builds['x64']
+        for name in ('program/soffice.com', 'program/soffice.exe', 'license.txt', 'NOTICE'):
+            file = build / 'libreoffice' / name
+            file.parent.mkdir(parents=True, exist_ok=True)
+            file.write_bytes(b'isolated runtime fixture')
+        nested, flat = installer.partition_nested_payloads(installer.collect(self.repo, build))
+        names = {name for _, name in nested}
+        self.assertIn('libreoffice/program/soffice.com', names)
+        self.assertIn('libreoffice/license.txt', names)
+        self.assertFalse(any(name.startswith('libreoffice/') for _, name in flat))
     def tearDown(self):
         self.temporary.cleanup()
     def test_app_runtime_only_omits_legacy_dialog_bridge(self):

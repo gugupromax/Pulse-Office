@@ -1,3 +1,4 @@
+// Modified from Pulse v1.0.62 for file context actions and explicit preview. See NOTICE.
 // session.h — Window/session snapshot save/load.
 #pragma once
 #include "app_model.h"
@@ -56,7 +57,7 @@ struct WindowLayoutSnapshot {
     bool details_panel = false;
     int details_panel_width = 340;
     bool details_preview_only = false;
-    bool details_preview = true;
+    bool details_preview = false;
     uint32_t details_collapsed = kDefaultDetailsCollapsedMask;
 };
 
@@ -98,7 +99,7 @@ struct SessionSnapshot {
     bool details_panel = false;  // right details panel visible
     int details_panel_width = 340;
     bool details_preview_only = false;
-    bool details_preview = true; // preview pane enabled (session remembers it)
+    bool details_preview = false; // Enable explicitly from the details pane.
     uint32_t details_collapsed = kDefaultDetailsCollapsedMask; // bitmask of collapsed details sections
     std::array<float, 3> details_column_dividers{}; // version 3 migration only
     std::vector<LayoutTabSnapshot> layout_tabs;

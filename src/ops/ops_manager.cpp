@@ -661,12 +661,16 @@ struct CopyProgressContext {
     bool pause_sent = false;
     std::shared_ptr<VerificationStamp> owned_output;
     ULONGLONG last_report = 0;
+    std::optional<MoveSourceVersion>* move_source = nullptr;
 };
 
 COPYFILE2_MESSAGE_ACTION CALLBACK CopyProgress(const COPYFILE2_MESSAGE* message,
                                                void* raw) {
     auto* ctx = static_cast<CopyProgressContext*>(raw);
     if (!ctx || !message) return COPYFILE2_PROGRESS_CANCEL;
+    if (ctx->move_source && !*ctx->move_source && message->Type == COPYFILE2_CALLBACK_STREAM_STARTED &&
+        message->Info.StreamStarted.dwStreamNumber == 1)
+        *ctx->move_source = ReadMoveSourceVersion(message->Info.StreamStarted.hSourceFile);
     if (!ctx->owned_output) {
         HANDLE target = INVALID_HANDLE_VALUE;
         switch (message->Type) {
@@ -5512,7 +5516,8 @@ void OpsManager::RunTransfer(const OpRequest& req, uint64_t task_id) {
     // sources go in batches, after one flush per volume has made every copy
     // in the batch durable (FlushCopyToDisk): a power cut leaves a moved file
     // in one place or both, never in neither.
-    std::vector<size_t> pending_moves;
+    struct PendingMove { size_t index; MoveSourceVersion source; };
+    std::vector<PendingMove> pending_moves;
     ULONGLONG pending_since = 0;
     std::wstring last_volume_parent, last_volume_root;
     const auto volume_of = [&](const std::wstring& file) {
@@ -5527,10 +5532,10 @@ void OpsManager::RunTransfer(const OpRequest& req, uint64_t task_id) {
     };
     const auto commit_moves = [&]() -> bool {
         if (pending_moves.empty()) return true;
-        const std::vector<size_t> batch = std::move(pending_moves);
-        pending_moves.clear();
+        const auto batch = std::exchange(pending_moves, {});
         std::vector<std::pair<std::wstring, size_t>> volumes;  // volume -> a copy on it
-        for (size_t i : batch) {
+        for (const auto& move : batch) {
+            const size_t i = move.index;
             const std::wstring volume = volume_of(entries[i].destination);
             if (std::none_of(volumes.begin(), volumes.end(), [&](const auto& known) {
                     return _wcsicmp(known.first.c_str(), volume.c_str()) == 0; }))
@@ -5552,19 +5557,13 @@ void OpsManager::RunTransfer(const OpRequest& req, uint64_t task_id) {
             }
         }
         bool ok = true;
-        for (size_t i : batch) {
-            auto& moved = entries[i];
-            const std::wstring moved_source = LongPathForApi(moved.source);
-            // The attributes were read while scanning.
-            if (moved.attributes & FILE_ATTRIBUTE_READONLY)
-                SetFileAttributesW(moved_source.c_str(), moved.attributes & ~FILE_ATTRIBUTE_READONLY);
-            if (!DeleteFileW(moved_source.c_str())) {
-                const DWORD code = GetLastError();
+        for (const auto& move : batch) {
+            auto& moved = entries[move.index];
+            const DWORD code = RemoveCopiedMoveSource(LongPathForApi(moved.source), move.source);
+            if (code != ERROR_SUCCESS) {
                 diagnostics::runtime::Event("move_commit_failed", {{"task", task_id}, {"stage", 3},
                     {"error", code}, {"source", preview::DiagnosticPathId(moved.source)},
                     {"destination", preview::DiagnosticPathId(moved.destination)}});
-                if (moved.attributes & FILE_ATTRIBUTE_READONLY)
-                    SetFileAttributesW(moved_source.c_str(), moved.attributes);
                 const HRESULT hr = HRESULT_FROM_WIN32(code);
                 std::wstring reason = FailureReason(l10n::Get(l10n::StringId::MoveCopiedSourceKept).c_str(),
                                                     TransferFailureText(hr));
@@ -5588,9 +5587,9 @@ void OpsManager::RunTransfer(const OpRequest& req, uint64_t task_id) {
         }
         return ok;
     };
-    const auto queue_move = [&](size_t index) -> bool {
+    const auto queue_move = [&](size_t index, const std::optional<MoveSourceVersion>& source) -> bool {
         if (pending_moves.empty()) pending_since = GetTickCount64();
-        pending_moves.push_back(index);
+        pending_moves.push_back({index, source.value_or(MoveSourceVersion{})});
         if (pending_moves.size() >= 512 || GetTickCount64() - pending_since >= 2000) return commit_moves();
         return true;
     };
@@ -5652,7 +5651,7 @@ void OpsManager::RunTransfer(const OpRequest& req, uint64_t task_id) {
                 done.bytes = result.bytes;
             }
             if (result.move_pending) {
-                if (!queue_move(result.index)) pool->Stop();
+                if (!queue_move(result.index, result.move_source)) pool->Stop();
             } else {
                 done.completed = true;
                 done.source_removed = result.source_removed;
@@ -6389,9 +6388,11 @@ void OpsManager::RunTransfer(const OpRequest& req, uint64_t task_id) {
         const bool replacing = destination_exists && choice == ConflictChoice::Replace;
 
         uint64_t known_file_total = entry.bytes;
+        std::optional<MoveSourceVersion> move_source;
         CopyProgressContext context;
         context.cancel = &transfer_cancel_;
         context.pause = &transfer_pause_;
+        if (req.type == OpType::Move) context.move_source = &move_source;
         context.report = [&](uint64_t done, uint64_t actual_total) {
             if (stage_report.enabled && !stage_report.timing.copy_callback_seen)
                 stage_report.timing.ObserveCopyCallback(GetTickCount64(), done);
@@ -6516,7 +6517,8 @@ void OpsManager::RunTransfer(const OpRequest& req, uint64_t task_id) {
                 {"bytes", entry.bytes}, {"backend", 1}});
             if (phase_eta) phase_eta->Begin(index, GetTickCount64(), entry.bytes);
             const HRESULT chunked = measure_work(stage_report.serial_copy_work_ms, [&] {
-                return CopyLargeFile(api_source, copy_destination, true, *chunk_plan, control, &context.owned_output);
+                return CopyLargeFile(api_source, copy_destination, true, *chunk_plan, control,
+                                     &context.owned_output, context.move_source);
             });
             if (phase_eta) phase_eta->Finish(index, GetTickCount64(), chunked == S_OK && !transfer_pause_.load());
             if (log_chunk) diagnostics::runtime::Event("copy_api_end", {{"task", task_id},
@@ -6528,6 +6530,7 @@ void OpsManager::RunTransfer(const OpRequest& req, uint64_t task_id) {
         }
         for (; !copied_in_chunks;) {
             context.pause_sent = false;
+            if (!resume) move_source.reset();
             COPYFILE2_EXTENDED_PARAMETERS parameters{};
             parameters.dwSize = sizeof(parameters);
             parameters.dwCopyFlags = extra_flags;
@@ -6713,7 +6716,7 @@ void OpsManager::RunTransfer(const OpRequest& req, uint64_t task_id) {
                           L" | " + Win32Message(flush_error);
                 break;
             }
-            if (!queue_move(index)) break;
+            if (!queue_move(index, move_source)) break;
         } else {
             entry.completed = true;
         }

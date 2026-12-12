@@ -267,7 +267,7 @@ std::vector<std::wstring> ApplyAtStartup(bool isolated) {
     const DWORD length = GetEnvironmentVariableW(isolated ? L"PULSE_TEST_DATA_DIR" : L"LOCALAPPDATA", base, 32768);
     if (!length || length >= 32768) return newly_disabled;
     std::wstring root(base, length);
-    root += isolated ? L"\\extensions" : L"\\Pulse\\extensions";
+    root += isolated ? L"\\extensions" : L"\\PulseWorkbench\\extensions";
     const DWORD attributes = GetFileAttributesW(root.c_str());
     if (attributes == INVALID_FILE_ATTRIBUTES || !(attributes & FILE_ATTRIBUTE_DIRECTORY)) return newly_disabled;
     const std::wstring crashed = root + L"\\native-crashed.txt";

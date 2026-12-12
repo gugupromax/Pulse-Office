@@ -311,8 +311,19 @@ DWORD BundleVerifier::Verify(const std::wstring& directory, std::string_view exp
             if (app_runtime) {
                 for (const auto* name : {"pulse.ai.exe", "pulse.content.exe", "pulse.document.exe",
                         "pulse.index.exe", "pulse_hotkey_broker.exe", "pulse_start_pin.dll", "pulse_integration.exe",
-                        "pulse_explorer_bridge.exe"}) {
+                        "pulse_explorer_bridge.exe", "pulse_office_archive.dll"}) {
                     if (binaries.contains(name)) reachable.insert(name);
+                }
+                // runtime.cpp verifies the embedded archive declaration; the
+                // plugin starts its sibling worker, which loads its own codec.
+                if (binaries.contains("pulse_7zip.dll") || binaries.contains("pulse_7zip_worker.exe") ||
+                    binaries.contains("7z.dll")) {
+                    for (const auto* name : {"pulse_7zip.dll", "pulse_7zip_worker.exe", "7z.dll"}) {
+                        Require(binaries.contains(name), ERROR_MOD_NOT_FOUND);
+                        reachable.insert(name);
+                    }
+                    for (const auto* notice : {"licenses/7-zip/license.txt", "licenses/7-zip/notice.txt"})
+                        Require(s->expected.contains(notice), ERROR_FILE_NOT_FOUND);
                 }
             }
             for(size_t previous=0;previous!=reachable.size();) {

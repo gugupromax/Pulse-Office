@@ -161,10 +161,10 @@ struct AppPrefs {
     // Two clean Ctrl taps summon the quick search popup too (with global search on).
     bool global_search_double_ctrl = true;
     int global_search_double_ctrl_ms = 300; // longest gap between the taps: 200 / 300 / 400
-    bool dialog_jump_bar = true;             // jump bar under other programs' Open / Save dialogs
+    bool dialog_jump_bar = false;             // jump bar under other programs' Open / Save dialogs
     bool dialog_jump_auto = false;           // a new dialog goes to the current Pulse folder once
     bool jump_history = true;                // frequent places first (jump_history.tsv)
-    bool dialog_adaptive_legacy = true;      // non-elevated adaptive legacy Win32/WinForms/WinUI dialog takeover
+    bool dialog_adaptive_legacy = false;      // non-elevated adaptive legacy Win32/WinForms/WinUI dialog takeover
     bool global_search_apps = true;          // Start menu programs in quick search results
     bool global_search_apps_first = false;   // 应用 group above 跳转 / 最佳匹配
     // Quick search order (global_search_arrange.h values): sort, direction,

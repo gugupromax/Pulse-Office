@@ -1,3 +1,4 @@
+# Modified from Pulse v1.0.62 to bundle the Office archive library. See NOTICE.
 cmake_minimum_required(VERSION 3.25)
 file(STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/version.txt" PULSE_VERSION LIMIT_COUNT 1)
 project(Pulse VERSION ${PULSE_VERSION} LANGUAGES C CXX)
@@ -631,6 +632,19 @@ endif()
 list(APPEND PULSE_APP_SOURCES src/index/network_agent_client.cpp)
 if(PULSE_APP_SOURCES)
     add_executable(pulse WIN32 ${PULSE_APP_SOURCES})
+    set(PULSE_OFFICE_OCR_WORKER_DIR "" CACHE PATH "Directory containing the built offline OCR worker")
+    if(PULSE_OFFICE_OCR_WORKER_DIR)
+        if(NOT EXISTS "${PULSE_OFFICE_OCR_WORKER_DIR}/ocr-worker.exe" OR
+           NOT IS_DIRECTORY "${PULSE_OFFICE_OCR_WORKER_DIR}/_internal")
+            message(FATAL_ERROR "PULSE_OFFICE_OCR_WORKER_DIR requires the complete built OCR worker directory")
+        endif()
+        add_custom_command(TARGET pulse POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E copy_directory "${PULSE_OFFICE_OCR_WORKER_DIR}" "$<TARGET_FILE_DIR:pulse>/ocr-worker"
+            COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                "${CMAKE_CURRENT_SOURCE_DIR}/office/ocr/LICENSE"
+                "${CMAKE_CURRENT_SOURCE_DIR}/office/ocr/NOTICE" "$<TARGET_FILE_DIR:pulse>/ocr-worker"
+            VERBATIM)
+    endif()
     target_sources(pulse PRIVATE extensions/7zip/text.cpp)
     target_link_libraries(pulse PRIVATE pulse_picker_archive_client)
     # The assistant's answers are Markdown, parsed by the same md4c as Quick Look.
@@ -754,7 +768,7 @@ if(PULSE_APP_SOURCES)
 target_link_options(pulse PRIVATE /MAP)
     target_link_libraries(pulse PRIVATE
         d3d11 d2d1 dwrite dxgi dcomp dwmapi shcore ole32 shell32 uuid comctl32 advapi32 shlwapi version windowscodecs gdi32 netapi32 mpr bcrypt pulse_crash_reporter)
-    target_link_libraries(pulse PRIVATE propsys oleaut32)  # shell_window_registry.cpp
+    target_link_libraries(pulse PRIVATE propsys oleaut32 taskschd)  # shell registry and startup tasks
     target_link_libraries(pulse PRIVATE cfgmgr32)  # device_shell.cpp: portable device presence
     target_link_libraries(pulse PRIVATE winhttp crypt32 secur32 ws2_32)
     # System DLLs the first frame never calls: delay-loading them takes them
@@ -1277,7 +1291,7 @@ target_link_libraries(pulse_app_controllers_test PRIVATE
 
 # Shell-only operations (recycle bin, Explorer verbs) go through pulse_shell.exe.
 # Copy/move use the in-process scheduler plus CopyFile2.
-# Filename search goes through Pulse.Index.exe (never Engine::Start in the UI).
+# Global filename search opens the installed Everything desktop application.
 if(TARGET pulse AND TARGET pulse_shell)
     add_dependencies(pulse pulse_shell)
 endif()
@@ -1286,9 +1300,6 @@ if(TARGET pulse AND TARGET pulse_integration)
 endif()
 if(TARGET pulse AND TARGET pulse_preview)
     add_dependencies(pulse pulse_preview)
-endif()
-if(TARGET pulse AND TARGET pulse_index)
-    add_dependencies(pulse pulse_index)
 endif()
 if(TARGET pulse_ops_test AND TARGET pulse_shell)
     add_dependencies(pulse_ops_test pulse_shell)
@@ -2709,6 +2720,7 @@ target_link_libraries(pulse_copy_security_compatibility_test PRIVATE ole32 advap
 
 add_executable(pulse_copy_pool_control_test EXCLUDE_FROM_ALL
     src/bench/copy_pool_control_test.cpp src/ops/transfer_engine.cpp)
+target_link_libraries(pulse_copy_pool_control_test PRIVATE pulse_runtime_log)
 
 add_executable(pulse_overwrite_authorization_contract_test EXCLUDE_FROM_ALL
     src/bench/overwrite_authorization_contract_test.cpp src/ops/undo_file_version.cpp)
@@ -3513,6 +3525,10 @@ target_link_libraries(pulse_office_native_view_test PRIVATE pulse_runtime_log)
 
 target_sources(pulse_office_native_view_test PRIVATE src/bench/preview_integrity_strings.rc)
 
+add_executable(pulse_office_save_test EXCLUDE_FROM_ALL
+    src/bench/office_save_test.cpp src/app/office_todo_store.cpp src/common/json_value.cpp)
+target_link_libraries(pulse_office_save_test PRIVATE ole32)
+
 # Fluent menu pictograms share the store vector paths, including standalone tests.
 get_target_property(store_menu_sources pulse_menu_mnemonic_test SOURCES)
 list(REMOVE_ITEM store_menu_sources src/bench/menu_mnemonic_test.cpp)
@@ -3570,12 +3586,8 @@ endforeach()
 # pack_setup.bat still fails on any missing payload file.
 add_custom_target(pulse_package)
 foreach(pulse_package_target IN ITEMS
-        pulse pulse_ai pulse_content pulse_document pulse_index pulse_preview
-        pulse_elevated pulse_hotkey_broker pulse_shell pulse_start_pin pulse_integration
-        pulse_dialog_launcher pulse_file_dialog_ui_proof_runtime pulse_picker_ui_proof
-        pulse_file_dialog_auto_entry_runtime pulse_dialog_auto pulse_dialog_auto_control
-        pulse_dialog_admin_auto pulse_dialog_stub pulse_dialog_core pulse_dialog_broker
-        pulse_dialog_inject32 pulse_dialog_overlay pulse_setup pulse_launcher)
+        pulse pulse_ai pulse_content pulse_document pulse_preview
+        pulse_elevated pulse_hotkey_broker pulse_shell)
     if(TARGET ${pulse_package_target})
         add_dependencies(pulse_package ${pulse_package_target})
     endif()

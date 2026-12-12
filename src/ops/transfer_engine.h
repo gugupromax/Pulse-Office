@@ -113,6 +113,7 @@ struct SmallCopyResult {
     DWORD buffering_cleanup_error = ERROR_SUCCESS;
     bool buffered_retry = false;
     std::shared_ptr<VerificationStamp> owned_output;
+    std::optional<MoveSourceVersion> move_source;
 };
 
 // Optional diagnostic state. Read worker totals only after the pool has joined.
@@ -196,6 +197,7 @@ private:
     struct ProgressContext {
         SmallCopyPool* pool; size_t index; std::shared_ptr<VerificationStamp>* owned_output;
         const SmallCopyJob* job = nullptr; TransferDeviceBudget::Lease* lease = nullptr; SpindleTurn* turn = nullptr;
+        std::optional<MoveSourceVersion>* move_source = nullptr;
     };
     static COPYFILE2_MESSAGE_ACTION CALLBACK Progress(const COPYFILE2_MESSAGE*, PVOID);
     bool closing_ = false;

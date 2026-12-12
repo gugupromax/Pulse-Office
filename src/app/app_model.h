@@ -782,6 +782,8 @@ enum class SidebarSectionId : int {
     Networks,
     Cloud,   // OneDrive accounts; leads the pane, the way Explorer shows them.
     Starred, // Starred items: a section of their own, next to quick access.
+    Todo,    // Local to-do list (office_todo.cpp): rows of its own.
+    SystemTools,
     Count,
 };
 
@@ -809,6 +811,8 @@ struct SidebarModel {
     std::vector<SidebarEntry> drives;
     std::vector<SidebarEntry> cloud;   // OneDrive accounts (empty while signed out)
     std::vector<SidebarEntry> starred; // the "starred items" root row
+    std::vector<SidebarEntry> todo;    // to-do rows (office::SyncTodoSidebar)
+    int todo_open_count = 0;           // open items, badged on the rail
     std::vector<SidebarEntry> devices; // phones after the drives (SyncDeviceSidebar)
 };
 

@@ -1,5 +1,6 @@
 // zip_compress_ui.cpp - see zip_compress_ui.h.
 #include "zip_compress_ui.h"
+#include "workbench_tools.h"
 #include "app_internal.h"
 #include "app_messages.h"
 #include "arrival_select.h"
@@ -20,7 +21,6 @@ namespace {
 // Arrival tasks of 压缩 stay clear of the ops queue's ids.
 constexpr uint64_t kZipTaskBase = 1ull << 62;
 // A quick archive just shows its result; a slower one shows it is working.
-constexpr ULONGLONG kBusySnackMs = 400;
 
 struct ZipDone {
     uint64_t id = 0;
@@ -89,7 +89,7 @@ bool CanCompressSelection(AppState& s) {
     // checks each item.
     const app::Tab* tab = ActiveTab(s);
     return tab && tab->snapshot && tab->SelectedCount() > 0 && !tab->current_path.empty() &&
-        !fs::IsVirtualPath(tab->current_path) && !tab->net_readonly && app::ZipCompressAvailable();
+        !fs::IsVirtualPath(tab->current_path) && !tab->net_readonly;
 }
 
 namespace {
@@ -109,19 +109,15 @@ uint64_t StartZip(AppState& s, std::vector<std::wstring> paths, const std::wstri
     const HWND hwnd = s.hwnd;
     std::thread([hwnd, id, paths = std::move(paths), zip_path, cancel, progress] {
         SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
-        const ULONGLONG started = GetTickCount64();
-        bool told = progress != nullptr;
         auto done = std::make_unique<ZipDone>();
         done->id = id;
         done->zip_path = zip_path;
-        done->result = app::CompressToZip(paths, zip_path, cancel.get(), [&](uint64_t now, uint64_t total) {
-            if (progress && total > 0)
-                progress->store(static_cast<float>(static_cast<double>(now) / static_cast<double>(total)));
-            if (!told && GetTickCount64() - started >= kBusySnackMs) {
-                told = true;
-                PostMessageW(hwnd, WM_ZIP_COMPRESS, 0, static_cast<LPARAM>(id & 0x7FFFFFFF));
-            }
-        });
+        const DWORD error = workbench::WriteZip(paths, zip_path, cancel.get());
+        done->result.ok = error == ERROR_SUCCESS;
+        done->result.cancelled = error == ERROR_CANCELLED;
+        done->result.files = paths.size();
+        if (error) done->result.error = l10n::Get(error == ERROR_FILE_NOT_FOUND ?
+            l10n::StringId::WorkbenchSevenZip : l10n::StringId::ZipCompressFailed);
         if (progress) progress->store(1.0f);
         if (PostMessageW(hwnd, WM_ZIP_COMPRESS, 1, reinterpret_cast<LPARAM>(done.get()))) done.release();
     }).detach();
@@ -134,12 +130,14 @@ void CompressSelection(AppState& s) {
     std::wstring dir;
     if (!CompressTarget(s, &paths, &dir)) return;
     const std::wstring zip_path = app::ZipPathFor(paths, dir);
-    StartZip(s, std::move(paths), dir, zip_path, nullptr);
+    const DWORD error = workbench::Create(paths, zip_path);
+    if (error) s.notification_toast.ShowError(s.hwnd, L"7-Zip",
+        l10n::Get(error == ERROR_FILE_NOT_FOUND ? l10n::StringId::WorkbenchSevenZip : l10n::StringId::ZipCompressFailed));
 }
 
 uint64_t CompressPathsTo(AppState& s, std::vector<std::wstring> paths, const std::wstring& dir,
                          const std::wstring& base_name, std::shared_ptr<std::atomic<float>> progress) {
-    if (paths.empty() || dir.empty() || fs::IsVirtualPath(dir) || !app::ZipCompressAvailable()) return 0;
+    if (paths.empty() || dir.empty() || fs::IsVirtualPath(dir)) return 0;
     std::wstring folder = dir;
     if (folder.back() != L'\\') folder += L'\\';
     std::wstring zip_path = folder + base_name + L".zip";

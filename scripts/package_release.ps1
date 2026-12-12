@@ -3,21 +3,16 @@ param(
     [Parameter(Mandatory = $true)]
     [string]$CodeSigningThumbprint,
     [Parameter(Mandatory = $true)]
-    [uri]$TimestampUrl,
-    [Parameter(Mandatory = $true)]
-    [uri]$DownloadPage,
-    [Parameter(Mandatory = $true)]
-    [string]$ManifestPrivateKey,
-    [uint32]$MinimumWindowsBuild = 19045
+    [uri]$TimestampUrl
 )
 
 $ErrorActionPreference = "Stop"
 $repo = Split-Path -Parent $PSScriptRoot
+$revision = (Get-Content -LiteralPath (Join-Path $repo "cmake/workbench-revision.txt") -Raw).Trim()
 $version = (Get-Content -LiteralPath (Join-Path $repo "version.txt") -TotalCount 1).Trim()
 $buildPath = [System.IO.Path]::GetFullPath((Join-Path $repo "build"))
-$privateKeyPath = (Resolve-Path -LiteralPath $ManifestPrivateKey).Path
-if ($TimestampUrl.Scheme -ne "https" -or $DownloadPage.Scheme -ne "https") {
-    throw "TimestampUrl and DownloadPage must use HTTPS"
+if ($TimestampUrl.Scheme -ne "https") {
+    throw "TimestampUrl must use HTTPS"
 }
 if ($CodeSigningThumbprint -notmatch '^[0-9A-Fa-f]{40}$') {
     throw "CodeSigningThumbprint must be a SHA-1 certificate thumbprint"
@@ -46,8 +41,7 @@ $contentPack = Join-Path $buildPath "content-pack"
 & "$PSScriptRoot/check_content_pack.ps1" -PackDir $contentPack -BuildDir $buildPath
 $aiPack = Join-Path $buildPath "ai-pack"
 & "$PSScriptRoot/check_content_pack.ps1" -Key ai -PackDir $aiPack -BuildDir $buildPath
-Invoke-Sign $PulseReleaseExecutables
-$binaries = $PulseSignedExecutables
+Invoke-Sign ($PulseWorkbenchExecutables | Where-Object { $_ -notin $PulsePackExecutables })
 $contentDist = Join-Path $repo "dist\content-pack-windows"
 New-Item -ItemType Directory -Path $contentDist -Force | Out-Null
 Copy-Item -Path (Join-Path $contentPack "*") -Destination $contentDist -Force
@@ -55,24 +49,15 @@ $aiDist = Join-Path $repo "dist\ai-pack-windows"
 New-Item -ItemType Directory -Path $aiDist -Force | Out-Null
 Copy-Item -Path (Join-Path $aiPack "*") -Destination $aiDist -Force
 
-& (Join-Path $repo "build_installer.bat") /skipbuild
-if ($LASTEXITCODE -ne 0) { throw "Installer build failed" }
-$installer = Join-Path $repo "dist\PulseSetup-$version.exe"
-& $signTool sign /sha1 $CodeSigningThumbprint /fd SHA256 /tr $TimestampUrl.AbsoluteUri /td SHA256 $installer
-if ($LASTEXITCODE -ne 0) { throw "Installer signing failed" }
+& "$PSScriptRoot/pack_setup.bat" $buildPath windows
+if ($LASTEXITCODE -ne 0) { throw "Workbench packaging failed" }
+$archive = Join-Path $repo "dist\PulseWorkbench-$version-workbench.$revision-windows-x64.zip"
 
-& (Join-Path $PSScriptRoot "archive_symbols.ps1") -BuildDir "build"
-if ($LASTEXITCODE -ne 0) { throw "Symbol archive failed" }
-
-$manifest = Join-Path $repo "dist\update-manifest.json"
-& (Join-Path $PSScriptRoot "create_update_manifest.ps1") `
-    -Installer $installer -DownloadPage $DownloadPage -PrivateKey $privateKeyPath `
-    -MinimumWindowsBuild $MinimumWindowsBuild -Output $manifest
-if ($LASTEXITCODE -ne 0) { throw "Update manifest signing failed" }
+& "$PSScriptRoot/archive_symbols.ps1" -BuildDir 'build' -Workbench
 
 $buildId = (Get-Content -LiteralPath (Join-Path $buildPath "pulse_build_id.txt") -TotalCount 1).Trim()
-$hashArtifacts = @($installer, $manifest)
-foreach ($name in $binaries) { $hashArtifacts += Join-Path $buildPath $name }
+$hashArtifacts = @($archive)
+foreach ($name in $PulseWorkbenchExecutables) { $hashArtifacts += Join-Path $buildPath $name }
 $hashArtifacts += @(Get-ChildItem -LiteralPath $contentDist, $aiDist -Filter "*.lzms" | ForEach-Object { $_.FullName })
 $hashes = foreach ($path in $hashArtifacts) {
     $item = Get-Item -LiteralPath $path
@@ -92,4 +77,4 @@ $hashManifest = [ordered]@{
     (Join-Path $repo "dist\hashes.json"), $hashManifest + "`n",
     [System.Text.UTF8Encoding]::new($false))
 
-Write-Host "Release package complete: dist\PulseSetup-$version.exe"
+Write-Host "Release package complete: $archive"

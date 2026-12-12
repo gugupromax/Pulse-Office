@@ -73,9 +73,12 @@ struct FormatLists {
 
 FormatLists CollectSupportedFormats() {
     FormatLists out;
-    for (const auto& line : engine::SupportedFormats()) {
+    static constexpr std::wstring_view formats[]{
+#include "bundled_formats.inc"
+    };
+    for (const auto line : formats) {
         const auto name = line.substr(0, line.find(L':'));
-        std::string utf8 = Utf8(name);
+        std::string utf8 = Utf8(std::wstring(name));
         for (auto& c : utf8) if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
         if (utf8.empty()) continue;
         const bool writable = line.size() >= 3 && line.compare(line.size() - 3, 3, L"(+)") == 0;

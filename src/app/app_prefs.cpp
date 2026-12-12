@@ -31,7 +31,7 @@ namespace {
 
 constexpr const wchar_t* kRunKey =
     L"Software\\Microsoft\\Windows\\CurrentVersion\\Run";
-constexpr const wchar_t* kRunValue = L"Pulse";
+constexpr const wchar_t* kRunValue = L"PulseWorkbench";
 
 std::wstring ExePath() {
     return app_runtime_paths::StableEntryPath();
@@ -123,9 +123,9 @@ void AppPrefs::ResetToDefaults() {
     global_search_x = global_search_y = 0;
     global_search_double_ctrl = true;
     global_search_double_ctrl_ms = 300;
-    dialog_jump_bar = true;
+    dialog_jump_bar = false;
     dialog_jump_auto = false;
-    dialog_adaptive_legacy = true;
+    dialog_adaptive_legacy = false;
     jump_history = true;
     global_search_apps = true;
     global_search_apps_first = false;
@@ -751,9 +751,9 @@ bool AppPrefs::FromJson(const std::wstring& json) {
     global_search_x = std::clamp(pulse::json::ExtractInt(json, L"global_search_x", 0), -1000000, 1000000);
     global_search_y = std::clamp(pulse::json::ExtractInt(json, L"global_search_y", 0), -1000000, 1000000);
     global_search_double_ctrl = pulse::json::ExtractBool(json, L"global_search_double_ctrl", true);
-    dialog_jump_bar = pulse::json::ExtractBool(json, L"dialog_jump_bar", true);
+    dialog_jump_bar = pulse::json::ExtractBool(json, L"dialog_jump_bar", false);
     dialog_jump_auto = pulse::json::ExtractBool(json, L"dialog_jump_auto", false);
-    dialog_adaptive_legacy = pulse::json::ExtractBool(json, L"dialog_adaptive_legacy", true);
+    dialog_adaptive_legacy = pulse::json::ExtractBool(json, L"dialog_adaptive_legacy", false);
     jump_history = pulse::json::ExtractBool(json, L"jump_history", true);
     global_search_apps = pulse::json::ExtractBool(json, L"global_search_apps", true);
     global_search_apps_first = pulse::json::ExtractBool(json, L"global_search_apps_first", false);
@@ -1142,11 +1142,9 @@ bool AppPrefs::UpgradeCompatibleFolderOpen() {
 }
 
 bool AppPrefs::Load() {
-    if (persist && HasLegacyShellIntegrationResidue()) {
-        const bool repaired = RepairLegacyShellIntegrationResidue();
-        pulse::diagnostics::runtime::Event("shell_integration_legacy_repair", {{"success", repaired ? 1u : 0u}});
-        SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, nullptr, nullptr);
-    }
+    // This edition does not own registrations from the full Pulse installer.
+    dialog_jump_bar = false;
+    dialog_adaptive_legacy = false;
     const std::wstring dir = GetPulseDataDir();
     loaded_data_dir = dir;
     if (dir.empty()) {
@@ -1158,8 +1156,6 @@ bool AppPrefs::Load() {
         integration_residual = ReadIntegrationResidual();
         integration_incomplete = ReadIntegrationIncomplete();
         integration_other_exe = ReadIntegrationOtherExe();
-        MigrateIntegration();
-        UpgradeCompatibleFolderOpen();
         return false;
     }
     std::wstring json;
@@ -1182,7 +1178,6 @@ bool AppPrefs::Load() {
             if (ApplySetupDefaults(exe.substr(0, slash + 1) + L"setup-defaults.ini")) ApplyUiPreset(*this, ui_mode);
         }
     }
-    if (persist) MigrateLegacyWinECommand(ExePath());
     launch_on_startup = ReadLaunchOnStartup();
     open_folders_in_pulse = ReadFolderOpen();
     take_over_win_e = ReadWinE();
@@ -1194,8 +1189,6 @@ bool AppPrefs::Load() {
     integration_residual = ReadIntegrationResidual();
     integration_incomplete = ReadIntegrationIncomplete();
     integration_other_exe = ReadIntegrationOtherExe();
-    MigrateIntegration();
-    UpgradeCompatibleFolderOpen();
     return true;
 }
 

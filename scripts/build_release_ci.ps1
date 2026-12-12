@@ -11,6 +11,10 @@ Set-Location $repo
 if ($LASTEXITCODE -ne 0) { throw 'Release pack catalog validation failed before compilation' }
 & python (Join-Path $repo 'tools/extensions/check_docs_and_contracts.py')
 if ($LASTEXITCODE -ne 0) { throw 'Extension SDK docs and contracts validation failed before compilation' }
+if ($Channel -eq 'windows') {
+    & python -B (Join-Path $repo 'tools/pack_installer/test_pack_workbench.py')
+    if ($LASTEXITCODE -ne 0) { throw 'Workbench packaging guard failed before compilation' }
+}
 $build = [IO.Path]::GetFullPath((Join-Path $repo $BuildDir))
 if (-not $build.StartsWith($repo + [IO.Path]::DirectorySeparatorChar, [StringComparison]::OrdinalIgnoreCase)) {
     throw 'BuildDir must be inside the repository'
@@ -36,8 +40,13 @@ $vcvars = Join-Path $vs 'VC\Auxiliary\Build\vcvars64.bat'
 # The release tag pins the complete SDK; CI verifies it before configuring CMake.
 $sdkRoot = & (Join-Path $PSScriptRoot 'verify_lumatext_sdk.ps1')
 $candidate = if ($Channel -eq 'win81') { 'ON' } else { 'OFF' }
-$manifest = if ($Channel -eq 'win81') { 'update-manifest-win81.json' } else { 'update-manifest.json' }
-$publicKey = (Get-Content (Join-Path $repo 'cmake/update-public-key.txt') -Raw).Trim()
+$manifestUrl = ''
+$publicKey = ''
+if ($Channel -eq 'win81') {
+    $manifestUrl = 'https://github.com/jimmgreen/pulse/releases/latest/download/update-manifest-win81.json'
+    $publicKey = (Get-Content (Join-Path $repo 'cmake/update-public-key.txt') -Raw).Trim()
+}
+$productionTargets = if ($Channel -eq 'windows') { 'pulse_package' } else { 'pulse' }
 New-Item -ItemType Directory -Path $build -Force | Out-Null
 # Release verification is scoped to the changes being shipped. pulse already
 # depends on all three packaged hosts; standalone tests need explicit targets.
@@ -53,12 +62,15 @@ $testNames = @('pulse_rename_ops_test', 'pulse_child_edit_test', 'pulse_localiza
     'pulse_file_lock_test', 'pulse_dialogs_test',
     # AI enhancement pack: catalog/install, JSON, broker, tools, MCP over real pipes.
     'pulse_ai_pack_test', 'pulse_ai_json_test', 'pulse_ai_broker_test', 'pulse_ai_tools_test', 'pulse_ai_mcp_test')
+if ($Channel -eq 'windows') {
+    $testNames += @('pulse_context_menu_identity_test', 'pulse_worker_enum_cancel_test', 'pulse_office_save_test')
+}
 $testTargets = (@('pulse', 'pulse_index_engine_test', 'pulse_index_host_stress',
     'pulse_preview_test', 'pulse_preview_handler_probe', 'pulse_playback_controls_test', 'pulse_ops_test') + $testNames) -join ' '
 $testConfiguration = '-DPULSE_WITH_SELFTEST=ON -DPULSE_BUILD_PROGRESS_UI_TESTS=ON'
 if ($SkipTests) {
     Write-Output 'Quick release: reuse local test results; build production only and retain all payload/pack/compatibility checks.'
-    $testTargets = 'pulse'
+    $testTargets = $productionTargets
     $testConfiguration = '-DPULSE_WITH_SELFTEST=OFF -DPULSE_WITH_TEST_HOOKS=OFF -DPULSE_BUILD_PROGRESS_UI_TESTS=OFF'
 }
 $batch = Join-Path $build 'compile-release.bat'
@@ -69,7 +81,7 @@ if errorlevel 1 exit /b 1
 chcp 65001 >nul
 set "VSLANG=1033"
 $toolsetEnvironment
-cmake -S "$repo" -B "$build" -G Ninja $compilerArguments -DCMAKE_BUILD_TYPE=Release -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded -DPULSE_WIN81_CANDIDATE=$candidate $testConfiguration -DPULSE_WITH_LUMATEXT=ON -DLUMATEXT_SOURCE_DIR= -DCMAKE_PREFIX_PATH="$sdkRoot" -DPULSE_UPDATE_MANIFEST_URL="https://github.com/jimmgreen/pulse/releases/latest/download/$manifest" -DPULSE_UPDATE_PUBLIC_KEY_HEX=$publicKey
+cmake -S "$repo" -B "$build" -G Ninja $compilerArguments -DCMAKE_BUILD_TYPE=Release -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded -DPULSE_WIN81_CANDIDATE=$candidate $testConfiguration -DPULSE_WITH_LUMATEXT=ON -DLUMATEXT_SOURCE_DIR= -DCMAKE_PREFIX_PATH="$sdkRoot" -DPULSE_UPDATE_MANIFEST_URL="$manifestUrl" -DPULSE_UPDATE_PUBLIC_KEY_HEX=$publicKey
 if errorlevel 1 exit /b 1
 cmake --build "$build" --parallel 4 --target $testTargets
 exit /b %errorlevel%
@@ -168,7 +180,7 @@ if (-not $SkipTests) {
             ($releaseTestFailures -join '; '))
     }
     # Strip the embedded test suite and GUI probes from the shipped executable after verification.
-    (Get-Content -LiteralPath $batch -Raw).Replace('-DPULSE_WITH_SELFTEST=ON', '-DPULSE_WITH_SELFTEST=OFF -DPULSE_WITH_TEST_HOOKS=OFF').Replace("--target $testTargets", '--target pulse') |
+    (Get-Content -LiteralPath $batch -Raw).Replace('-DPULSE_WITH_SELFTEST=ON', '-DPULSE_WITH_SELFTEST=OFF -DPULSE_WITH_TEST_HOOKS=OFF').Replace("--target $testTargets", "--target $productionTargets") |
         Set-Content -LiteralPath $batch -Encoding ascii
     & $batch
     if ($LASTEXITCODE -ne 0) { throw 'Production compilation failed' }
@@ -244,7 +256,19 @@ exit /b %errorlevel%
 if ($Channel -eq 'win81') {
     python tools/audit_win81_imports.py $build
     if ($LASTEXITCODE -ne 0) { throw 'Windows 8.1 startup import guard failed' }
+} else {
+    if (-not $env:PULSE_WORKBENCH_OCR_DIR) {
+        if (-not (Test-Path -LiteralPath (Join-Path $build 'ocr-worker'))) {
+            & "$PSScriptRoot/prepare_ocr.ps1" -BuildDir $build
+        }
+        $env:PULSE_WORKBENCH_OCR_DIR = Join-Path $build 'ocr-worker'
+    }
+    if (-not $env:PULSE_WORKBENCH_LIBREOFFICE_DIR) {
+        if (-not (Test-Path -LiteralPath (Join-Path $build 'libreoffice'))) {
+            & "$PSScriptRoot/prepare_libreoffice.ps1" -BuildDir $build
+        }
+        $env:PULSE_WORKBENCH_LIBREOFFICE_DIR = Join-Path $build 'libreoffice'
+    }
 }
-# Pulse setup: bootstrapper + xz payload (scripts/pack_setup.bat).
 & (Join-Path $repo 'scripts/pack_setup.bat') $build $Channel
-if ($LASTEXITCODE -ne 0) { throw 'Installer packaging failed' }
+if ($LASTEXITCODE -ne 0) { throw "Release packaging failed for $Channel" }

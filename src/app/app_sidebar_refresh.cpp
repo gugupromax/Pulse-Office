@@ -4,6 +4,7 @@
 #include "app_navigation.h"
 #include "sidebar_refresh_schedule.h"
 #include "device_registry.h"
+#include "office_todo.h"
 #include "../common/localization.h"
 #include <algorithm>
 #include <atomic>
@@ -202,6 +203,7 @@ bool TickSidebarRefresh(AppState& state, ULONGLONG now) {
                 state.sidebar = std::move(result);
                 SyncDeviceSidebar(state);
                 SyncSavedSearchSidebar(state);
+                office::SyncTodoSidebar(state);
                 ApplyRecycleOccupancy(state);
                 applied = true;
             } else {

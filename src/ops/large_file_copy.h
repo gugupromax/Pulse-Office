@@ -15,11 +15,13 @@
 #pragma once
 #include <windows.h>
 #include <winioctl.h>
+#include "move_source_version.h"
 #include "owned_transfer_output.h"
 #include <atomic>
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -184,7 +186,8 @@ inline bool SamePhysicalDisk(const std::wstring& source, const std::wstring& des
 // The destination is removed on any failure that created it.
 inline HRESULT CopyLargeFile(const std::wstring& source, const std::wstring& destination, bool fail_if_exists,
                              const LargeCopyPlan& plan, const LargeCopyControl& control,
-                             std::shared_ptr<VerificationStamp>* owned_output = nullptr) {
+                             std::shared_ptr<VerificationStamp>* owned_output = nullptr,
+                             std::optional<MoveSourceVersion>* move_source = nullptr) {
     using namespace large_copy_detail;
     constexpr DWORD kUnhandled = FILE_ATTRIBUTE_ENCRYPTED | FILE_ATTRIBUTE_COMPRESSED | FILE_ATTRIBUTE_SPARSE_FILE |
         FILE_ATTRIBUTE_REPARSE_POINT | FILE_ATTRIBUTE_DIRECTORY;
@@ -215,6 +218,7 @@ inline HRESULT CopyLargeFile(const std::wstring& source, const std::wstring& des
     Buffer first(chunk), second(plan.overlap ? chunk : 0);
     if (!first.data || (plan.overlap && !second.data)) return S_FALSE;
 
+    if (move_source) *move_source = ReadMoveSourceVersion(in.value);
     Handle out;
     out.value = CreateFileW(destination.c_str(), GENERIC_READ | GENERIC_WRITE | DELETE, 0, nullptr,
                             fail_if_exists ? CREATE_NEW : CREATE_ALWAYS,

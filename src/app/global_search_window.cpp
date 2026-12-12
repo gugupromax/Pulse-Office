@@ -842,7 +842,11 @@ struct GlobalSearchWindow::Impl {
                     if (!job->cancelled.load()) PostMessageW(notify, kLiveResult, id, 0);
                 }).detach();
             } else {
+                // A covered folder should track renames while its results are visible.
+                // Unscoped searches can be very broad; don't rescan them on every change.
+                request.subscribe = !folder.empty() && !IsNetworkPath(folder);
                 filenames.SearchAsync(request, generation);
+                request.subscribe = false;
                 const bool network_scope = folder.empty() || IsNetworkPath(folder);
                 providers.ExpectNetwork(network_scope && !network.Roots().empty());
                 if (network_scope) network.SearchAsync(request, generation);

@@ -1,4 +1,5 @@
 #include "compound_file.h"
+#include "seven_zip_listing.h"
 #include "../common/office_preview_policy.h"
 #include "legacy_word_document.h"
 #include "presentation_document.h"
@@ -1658,24 +1659,18 @@ static DecodeStep RunPdf(const DecodeRequest& q, DecodeResult& r) {
     return DecodeStep::Failed;
 }
 
-// The main host routes plugin previews first. These formats require that route;
-// never turn a missing archive plugin into a hex dump.
-static bool RequiresArchivePlugin(const DecodeRequest& q) {
-    return q.extension == L".7z" || q.extension == L".rar";
-}
-
-// Other archives use the built-in contents tree.
+// Workbench reads the table of contents in the preview host without loading an extension.
 static bool AcceptsArchive(const DecodeRequest& q) {
-    return !q.is_directory && preview::IsArchiveExtension(q.extension) &&
-        (!q.offline || RequiresArchivePlugin(q));
+    return !q.is_directory && !q.offline && preview::IsArchiveExtension(q.extension);
 }
 static DecodeStep RunArchive(const DecodeRequest& q, DecodeResult& r) {
-    if (RequiresArchivePlugin(q)) {
-        r.error = L"archive-plugin-required";
-        return DecodeStep::Failed;
+    if ((q.extension == L".7z" || q.extension == L".rar") &&
+        preview::ListInstalledSevenZip(q.path, q.extension == L".7z" ? L"7z" : L"RAR", r.text)) {
+        r.kind = ipc::PreviewContentKind::Archive;
+        return DecodeStep::Made;
     }
     if (!preview::MakeArchiveListing(q.path, r.text, r.bytes_read, &r.error))
-        return DecodeStep::Next;
+        return DecodeStep::Failed;
     r.kind = ipc::PreviewContentKind::Archive;
     return DecodeStep::Made;
 }

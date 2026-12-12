@@ -1,3 +1,4 @@
+#include "global_search_controller.h"
 #include "app_internal.h"
 #include "../index/content_scope.h"
 #include "../index/content_search_protocol.h"
@@ -338,6 +339,10 @@ void SubmitAddressSearch(AppState& s, bool live) {
         if ((!live || !IsAddressSearchResults(tab)) && !s.addressSearchContent) return;
         query.clear();
     } else query = query.substr(first, query.find_last_not_of(L" \t\r\n") - first + 1);
+    if (!s.addressSearchContent && (!s.addressSearchCurrent || s.addressSearchRoot.empty())) {
+        if (!live && !query.empty()) ShowGlobalSearchWithQuery(s, query);
+        return;
+    }
     const bool continuing = IsAddressSearchResults(tab);
     if (s.addressSearchContent && query.empty()) {
         if (tab->search_session_id) s.contentSearch.Cancel(tab->search_session_id);

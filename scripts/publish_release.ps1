@@ -5,11 +5,16 @@ $version = (Get-Content version.txt -Raw).Trim()
 if ($version -notmatch '^\d+\.\d+\.\d+$') { throw 'Invalid release version' }
 $tag = "v$version"
 $repository = 'jimmgreen/pulse'
+if ($env:GITHUB_REPOSITORY -and $env:GITHUB_REPOSITORY -ne $repository) {
+    throw "Release catalogs target $repository; refusing to publish from $env:GITHUB_REPOSITORY."
+}
 $base = "https://github.com/$repository/releases/download/$tag"
-$normal = "PulseSetup-$version.exe"
+$revision = (Get-Content cmake/workbench-revision.txt -Raw).Trim()
+$workbench = "PulseWorkbench-$version-workbench.$revision-windows-x64.zip"
 $win81 = "PulseSetup-$version-win81.exe"
-foreach ($file in @($normal, $win81)) {
-    if (-not (Test-Path -LiteralPath "dist/$file")) { throw "Missing installer: $file" }
+$distributions = @("dist/$workbench", "dist/$win81")
+foreach ($file in $distributions) {
+    if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { throw "Missing release package: $file" }
 }
 $sdkArchiveName = "Pulse-NativeSDK-$version-windows-x64.zip"
 $sdkShaName = "$sdkArchiveName.sha256"
@@ -46,8 +51,6 @@ $keyPath = Join-Path ([IO.Path]::GetTempPath()) ("pulse-sign-" + [guid]::NewGuid
 $publicKey = (Get-Content cmake/update-public-key.txt -Raw).Trim()
 try {
     [IO.File]::WriteAllText($keyPath, $env:PULSE_UPDATE_PRIVATE_KEY)
-    & "$PSScriptRoot/create_update_manifest.ps1" -Installer "dist/$normal" -DownloadPage "$base/$normal" `
-        -PrivateKey $keyPath -ExpectedPublicKey $publicKey -MinimumWindowsBuild 10240 -Output 'dist/update-manifest.json'
     & "$PSScriptRoot/create_update_manifest.ps1" -Installer "dist/$win81" -DownloadPage "$base/$win81" `
         -PrivateKey $keyPath -ExpectedPublicKey $publicKey -MinimumWindowsBuild 9600 -Output 'dist/update-manifest-win81.json'
 } finally {
@@ -61,14 +64,14 @@ $notesPath = 'dist/release-notes.md'
 
 ## 下载安装
 
-请按你的 Windows 版本选择安装包，两者均为 **64 位（x64）**。
+请按你的 Windows 版本选择下载包，两者均为 **64 位（x64）**。
 
-| 系统 | 安装包 |
+| 系统 | 下载包 |
 | --- | --- |
-| **Windows 10 / Windows 11** | [$normal]($base/$normal) |
+| **Windows 10 / Windows 11 工作台** | [$workbench]($base/$workbench) |
 | **Windows 8.1 兼容版** | [$win81]($base/$win81) |
 
-两个版本功能一致。Windows 8.1 上不可用的系统视觉效果会使用兼容显示方式。
+Windows 10 / 11 工作台解压后可直接运行 app\pulse.exe，或运行随包的 Install-PulseWorkbench.cmd 安装到当前用户目录。工作台通过下载新版 ZIP 更新。原 Windows 10 / 11 安装版用户也可手动下载工作台。
 
 ## 本次更新
 
@@ -76,11 +79,9 @@ $changes
 
 ## 客户端更新
 
-Pulse 启动后会自动检查新版。从 1.0.51 起，点击更新提示或「设置 → 关于与诊断 → 更新并重启」即可自动下载、校验，等待任务完成后保存工作现场、静默安装并恢复原标签。Windows 必要的管理员确认仍需由你确认；旧版客户端升级到本版时仍使用旧版更新入口。
+Windows 8.1 兼容版沿用安装器和客户端更新。点击更新提示或「设置 → 关于与诊断 → 更新并重启」可下载、校验、等待任务完成后安装并恢复原标签。Windows 所需的管理员确认仍由用户完成。
 
-使用 1.0.2 或更早版本的用户，请先从上方链接手动安装一次。自 1.0.3 起，普通版和 Windows 8.1 版分别接收适用的更新。
-
-Assets 中的 update-manifest*.json 是客户端使用的更新清单，content-*.lzms 是内容搜索增强包（Pulse 在首次使用内容搜索或重复文件查找时自动下载并校验），ai-*.lzms 是 AI 增强包（在「设置 → 增强包」安装后，Claude 等支持 MCP 的 AI 应用可以连接 Pulse），均无需手动下载。
+Assets 中的 update-manifest-win81.json 是 Windows 8.1 客户端使用的更新清单。content-*.lzms 和 ai-*.lzms 是按需下载的内容搜索与 AI 增强包。
 
 ## 插件开发者（Native SDK）
 
@@ -99,8 +100,8 @@ if ($LASTEXITCODE -eq 0) {
 }
 if ($LASTEXITCODE -ne 0) { throw 'Could not prepare the release draft' }
 $sdkReleaseAssets = @($sdkArchivePath, $sdkShaPath, $sdkCompatPath, $previewArchivePath, $previewShaPath)
-& gh release upload $tag --repo $repository "dist/$normal" "dist/$win81" `
-    dist/update-manifest.json dist/update-manifest-win81.json @sdkReleaseAssets --clobber
+& gh release upload $tag --repo $repository @distributions `
+    dist/update-manifest-win81.json @sdkReleaseAssets --clobber
 if ($LASTEXITCODE -ne 0) { throw 'Could not upload release assets; release remains a draft' }
 # Enhancement packs (content search, AI): exactly the assets the catalogs in
 # both channels' pulse.exe name.
@@ -117,7 +118,7 @@ foreach ($key in @('content', 'ai')) {
 & gh release upload $tag --repo $repository @packAssets --clobber
 if ($LASTEXITCODE -ne 0) { throw 'Could not upload the enhancement packs; release remains a draft' }
 $uploaded = (& gh release view $tag --repo $repository --json assets | ConvertFrom-Json).assets
-foreach ($path in ($packAssets + $sdkReleaseAssets)) {
+foreach ($path in ($distributions + @('dist/update-manifest-win81.json') + $packAssets + $sdkReleaseAssets)) {
     $item = Get-Item -LiteralPath $path
     $match = @($uploaded | Where-Object { $_.name -eq $item.Name -and $_.size -eq $item.Length })
     if ($match.Count -ne 1) { throw "Release asset missing after upload: $($item.Name)" }

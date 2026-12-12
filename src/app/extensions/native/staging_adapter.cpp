@@ -76,7 +76,26 @@ void Inspect(const std::filesystem::path& root, std::vector<std::wstring>* sourc
     }
     if (sources && sources->empty()) throw std::runtime_error("Cannot commit an empty stage");
 }
-void DeleteChildren(const std::filesystem::path& root) {
+// A child already marked for deletion can keep its parent non-empty until
+// the child's last handle closes. Retry only disposition on the pinned object.
+// Never enumerate again: new entries are not part of this cleanup pass.
+struct CleanupDisposition {
+    bool cancelled;
+    ULONGLONG deadline = 0;
+    void Mark(HANDLE handle, bool directory) {
+        FILE_DISPOSITION_INFO disposition{TRUE};
+        while (!SetFileInformationByHandle(handle, FileDispositionInfo, &disposition, sizeof(disposition))) {
+            const DWORD error = GetLastError();
+            const auto now = GetTickCount64();
+            if (!cancelled || !directory || error != ERROR_DIR_NOT_EMPTY || (deadline && now >= deadline))
+                throw std::runtime_error("Cannot remove staging entry (Win32 " + std::to_string(error) + ")");
+            // One wait budget for the entire stage, on the cleanup worker.
+            if (!deadline) deadline = now + 2000;
+            Sleep(static_cast<DWORD>((std::min)(deadline - now, ULONGLONG{50})));
+        }
+    }
+};
+void DeleteChildren(const std::filesystem::path& root, CleanupDisposition& removal) {
     for (const auto& entry : std::filesystem::directory_iterator(root)) {
         DirectoryLock file;
         file.handle = CreateFileW(entry.path().c_str(), DELETE | FILE_READ_ATTRIBUTES,
@@ -85,10 +104,9 @@ void DeleteChildren(const std::filesystem::path& root) {
         BY_HANDLE_FILE_INFORMATION info{};
         if (file.handle == INVALID_HANDLE_VALUE || !GetFileInformationByHandle(file.handle, &info) ||
             (info.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT)) throw std::runtime_error("Cleanup entry changed or is in use");
-        if (info.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) DeleteChildren(entry.path());
-        FILE_DISPOSITION_INFO disposition{TRUE};
-        if (!SetFileInformationByHandle(file.handle, FileDispositionInfo, &disposition, sizeof(disposition)))
-            throw std::runtime_error("Cannot remove staging entry");
+        const bool directory = (info.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
+        if (directory) DeleteChildren(entry.path(), removal);
+        removal.Mark(file.handle, directory);
     }
 }
 
@@ -240,17 +258,19 @@ struct StagingAdapter::State : std::enable_shared_from_this<State> {
         } catch (...) { return PULSE_ERROR_STATE; }
     }
     bool Clean(const std::shared_ptr<Stage>& stage) {
+        bool cancelled;
         { std::lock_guard lock(mutex); if (stage->busy || stage->cleaning || stage->released || (stage->submitted && !Terminal(stage->operation.state))) return false;
+          cancelled = stage->operation.state == PULSE_STAGE_CANCELLED;
           stage->cleaning = stage->busy = stage->cleanup_attempted = true; }
         auto self = shared_from_this();
-        if (Work([self, stage] {
+        if (Work([self, stage, cancelled] {
             std::string error;
             try {
                 if (!stage->path.empty()) { Inspect(stage->path, nullptr);
                     if (!stage->directory) stage->directory = std::make_unique<DirectoryLock>(LockDirectory(stage->path, true));
-                    DeleteChildren(stage->path);
-                    FILE_DISPOSITION_INFO disposition{TRUE};
-                    if (!SetFileInformationByHandle(stage->directory->handle, FileDispositionInfo, &disposition, sizeof(disposition))) throw std::runtime_error("Cannot remove staging directory");
+                    CleanupDisposition removal{cancelled};
+                    DeleteChildren(stage->path, removal);
+                    removal.Mark(stage->directory->handle, true);
                     stage->directory.reset(); }
                 stage->ancestors.clear();
             } catch (const std::exception& exception) { error = exception.what(); }

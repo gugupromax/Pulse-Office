@@ -313,7 +313,7 @@ bool ParseManifest(const std::string& text, PayloadInfo& info, bool compact) {
                     for (auto& ch : f.path) if (ch == L'/') ch = L'\\';
                     // Reject absolute paths and traversal before anything touches disk.
                     if (!SafeMemberPath(f.path) || !LowerHex(f.sha256, 64) || !paths.insert(f.path).second ||
-                        info.files.size() >= 4096 || f.size > UINT64_MAX - info.total_bytes)
+                        info.files.size() >= 32768 || f.size > UINT64_MAX - info.total_bytes)
                         return false;
                     if (f.link_to) {
                         const auto& source = info.files[*f.link_to];

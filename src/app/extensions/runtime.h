@@ -36,6 +36,7 @@ std::wstring PackagePublishTrustKey(size_t package);
 // Immutable startup path, paired with the native digest in PackageManifest.
 std::wstring PackageNativePath(size_t package);
 bool PackageEnabled(size_t package);
+bool HasArchiveCommands();
 void SetPackageEnabled(size_t package, bool enabled);
 uint64_t PackageGeneration(size_t package);
 bool PackageStoreMode();

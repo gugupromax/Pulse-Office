@@ -1424,6 +1424,105 @@ int RunMergeMoveTests() {
     return g_fail ? 1 : 0;
 }
 
+int RunMoveSourceVersionTests(const wchar_t* target_parent, const wchar_t* diagnostics_dir) {
+    const auto base = SandboxRoot();
+    if (base.empty()) return 2;
+    const auto name = L"move_source_" + std::to_wstring(GetCurrentProcessId());
+    const auto source_root = std::filesystem::path(base).parent_path() / name;
+    const auto target_root = std::filesystem::absolute(target_parent) / name;
+    wchar_t source_volume[MAX_PATH]{}, target_volume[MAX_PATH]{};
+    if (!GetVolumePathNameW(source_root.parent_path().c_str(), source_volume, MAX_PATH) ||
+        !GetVolumePathNameW(target_root.parent_path().c_str(), target_volume, MAX_PATH) ||
+        _wcsicmp(source_volume, target_volume) == 0) {
+        wprintf(L"[FAIL] test target requires an existing directory on a different volume\n");
+        return 2;
+    }
+    std::error_code error;
+    if (!std::filesystem::create_directory(source_root, error)) return 2;
+    if (!std::filesystem::create_directory(target_root, error)) {
+        std::filesystem::remove(source_root, error);
+        return 2;
+    }
+    if (diagnostics_dir) diagnostics::runtime::Initialize(diagnostics_dir, "move_source_test");
+    CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+    g_ops.SetJournalPath((source_root / L"operations.json").wstring());
+    g_ops.SetVerifyCopies(false);
+    g_ops.Start([] {});
+    for (const bool pooled : {false, true}) {
+        const wchar_t* mode = pooled ? L"pooled" : L"serial";
+        const wchar_t* filename = pooled ? L"saved.txt" : L"edited.txt";
+        const auto from = source_root / mode;
+        const auto to = target_root / mode;
+        std::filesystem::create_directories(from / L"other", error);
+        std::filesystem::create_directory(to, error);
+        auto request = SimpleOp(ops::OpType::Move, {}, to.c_str());
+        const auto add = [&](const wchar_t* file, const char* contents, DWORD bytes) {
+            const auto source = (from / file).wstring();
+            request.sources.push_back(source);
+            return MakeFile(source, contents, bytes);
+        };
+        // The immediate duplicate-name conflict drains one copy without filling its batch.
+        const auto duplicate = std::wstring(L"other\\") + filename;
+        bool ready = add(filename, "draft", 5) && add(duplicate.c_str(), "other", 5) &&
+            add(L"readonly.txt", "draft", 5) && add(L"empty.txt", "", 0) &&
+            SetFileAttributesW((from / L"readonly.txt").c_str(), FILE_ATTRIBUTE_READONLY);
+        for (int i = 0; pooled && i < 16 && ready; ++i) {
+            const auto file = L"extra" + std::to_wstring(i) + L".txt";
+            ready = add(file.c_str(), "draft", 5);
+        }
+        Check(ready, L"move source: fixtures created");
+        if (!ready) break;
+        const auto changed = (from / filename).wstring();
+        const auto copied_to = (to / filename).wstring();
+        const auto new_save = (from / L"new-save.tmp").wstring();
+        const auto original_hash = FileHash(changed);
+        const auto previous = g_ops.Status().completed_ops;
+        const auto task = g_ops.Submit(std::move(request));
+        std::optional<ops::ConflictItemInfo> conflict;
+        const auto deadline = GetTickCount64() + 30000;
+        while (GetTickCount64() < deadline && g_ops.Status().completed_ops == previous) {
+            conflict = g_ops.PendingConflict();
+            if (conflict && conflict->task_id == task) break;
+            Sleep(1);
+        }
+        const bool copied = conflict && conflict->task_id == task && original_hash &&
+            FileHash(copied_to) == original_hash && FileHash(changed) == original_hash;
+        Check(copied, L"move source: copy waits at batch commit");
+        const bool updated = copied && (pooled
+            ? MakeFile(new_save, "saved", 5) && MoveFileExW(new_save.c_str(), changed.c_str(), MOVEFILE_REPLACE_EXISTING)
+            : MakeFile(changed, "final", 5));
+        Check(updated, pooled ? L"move source: saved replacement written" : L"move source: in-place edit written");
+        const auto changed_hash = FileHash(changed);
+        if (conflict) g_ops.ResolveConflict(conflict->token, ops::ConflictChoice::Skip, false);
+        const bool finished = WaitOpDone(previous);
+        const auto final = g_ops.Status();
+        wprintf(L"[INFO] move source %s: task=%llu failed=%llu\n", mode, task, final.failed_items);
+        Check(finished && final.phase == ops::OpPhase::Failed && final.failed_items == 1 &&
+              final.failures.size() == 1 && final.failures.front().source == changed &&
+              final.failures.front().hr == HRESULT_FROM_WIN32(ERROR_FILE_INVALID),
+              L"move source: reports the changed source as an incomplete move");
+        Check(updated && changed_hash && changed_hash != original_hash &&
+              FileHash(changed) == changed_hash && FileHash(copied_to) == original_hash,
+              L"move source: newer source data and copied destination data both remain");
+        const auto readonly = (to / L"readonly.txt").wstring();
+        Check(!Exists(from / L"readonly.txt") && FileHash(readonly) == original_hash &&
+              (GetFileAttributesW(readonly.c_str()) & FILE_ATTRIBUTE_READONLY) &&
+              !Exists(from / L"empty.txt") && FileSize(to / L"empty.txt") == 0,
+              L"move source: unchanged read-only and empty files complete");
+        SetFileAttributesW(readonly.c_str(), FILE_ATTRIBUTE_NORMAL);
+        SetFileAttributesW((from / L"readonly.txt").c_str(), FILE_ATTRIBUTE_NORMAL);
+        if (!finished) break;
+    }
+    g_ops.Stop();
+    CoUninitialize();
+    std::filesystem::remove_all(source_root, error);
+    Check(!error, L"move source: source fixture cleanup");
+    std::filesystem::remove_all(target_root, error);
+    Check(!error, L"move source: destination fixture cleanup");
+    wprintf(L"move-source-version: %d passed, %d failed\n", g_pass, g_fail);
+    return g_fail ? 1 : 0;
+}
+
 // Big-chunk unbuffered copy (large_file_copy.h) leaves what CopyFile2 leaves.
 int RunBigChunkCopyTests() {
     setvbuf(stdout, nullptr, _IONBF, 0);
@@ -1480,10 +1579,13 @@ int RunBigChunkCopyTests() {
         reports.clear();
         prepared_calls = 0;
         std::shared_ptr<ops::VerificationStamp> owned;
-        const HRESULT hr = ops::CopyLargeFile(source, copy, true, plan, control, &owned);
+        std::optional<ops::MoveSourceVersion> move_source;
+        const HRESULT hr = ops::CopyLargeFile(source, copy, true, plan, control, &owned, &move_source);
         Check(hr == S_OK && same_as_source(copy) && owned,
               overlap ? L"big chunk (two disks): bytes, stream, attributes and modified time match"
                       : L"big chunk (one disk): bytes, stream, attributes and modified time match");
+        Check(move_source && move_source->error == ERROR_SUCCESS && move_source->bytes == FileSize(source),
+              L"big chunk: records the copied source version");
         Check(!reports.empty() && reports.back().first == reports.back().second && reports.size() == 5,
               L"big chunk: progress per chunk, ending at the file size");
         Check(prepared_calls == 1 && prepared_before_progress && !prepared_simple,
@@ -1812,6 +1914,8 @@ int wmain(int argc, wchar_t** argv) {
     if (argc == 2 && std::wstring_view(argv[1]) == L"--item-failure-run-only") return RunItemFailureRunTests();
     if (argc == 2 && std::wstring_view(argv[1]) == L"--big-chunk-copy-only") return RunBigChunkCopyTests();
     if (argc == 2 && std::wstring_view(argv[1]) == L"--merge-move-only") return RunMergeMoveTests();
+    if (argc >= 3 && std::wstring_view(argv[1]) == L"--move-source-version-only")
+        return RunMoveSourceVersionTests(argv[2], argc > 3 ? argv[3] : nullptr);
     if (argc == 2 && std::wstring_view(argv[1]) == L"--lanes-only") return RunLaneTests();
     if (argc == 2 && std::wstring_view(argv[1]) == L"--lane-links-only") return RunLaneLinkTests();
     if (argc == 2 && std::wstring_view(argv[1]) == L"--lane-network-only") return RunLaneNetworkTests();

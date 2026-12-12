@@ -93,7 +93,9 @@ std::wstring BaseName(const std::vector<std::wstring>& paths) {
 }
 
 PulseStatus PULSE_CALL Activate(void*) {
-    return engine::SupportedFormats().empty() ? PULSE_ERROR_INITIALIZATION : PULSE_OK;
+    // Registering menus does not require an archive codec. Each real operation
+    // already reports worker startup and decoding errors through its own result.
+    return PULSE_OK;
 }
 void PULSE_CALL Deactivate(void*) {
     engine::ShutdownWorkers();

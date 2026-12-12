@@ -1,3 +1,4 @@
+// Modified from Pulse v1.0.62 for file context actions and explicit preview. See NOTICE.
 // session.cpp
 #include "session.h"
 #include "hot_entry_data_dir.h"
@@ -391,7 +392,7 @@ std::wstring GetPulseDataDir() {
 #endif
     wchar_t path[MAX_PATH] = {};
     if (SUCCEEDED(SHGetFolderPathW(nullptr, CSIDL_LOCAL_APPDATA, nullptr, 0, path))) {
-        std::wstring dir = std::wstring(path) + L"\\Pulse";
+        std::wstring dir = std::wstring(path) + L"\\PulseWorkbench";
         CreateDirectoryW(dir.c_str(), nullptr);
         return dir;
     }
@@ -512,7 +513,7 @@ static WindowSessionSnapshot ParseWindowJson(const std::wstring& wj, int file_ve
     if (l.details_panel_width != ClampDetailsPanelWidth(l.details_panel_width))
         l.details_panel_width = 340;
     l.details_preview_only = pulse::json::ExtractBool(wj, L"detailsPreviewOnly", false);
-    l.details_preview = pulse::json::ExtractBool(wj, L"detailsPreview", true);
+    l.details_preview = pulse::json::ExtractBool(wj, L"detailsPreview", false);
     l.details_collapsed = ParseDetailsCollapsedMask(wj);
     w.active_layout_tab = pulse::json::ExtractInt(wj, L"activeTab");
     w.identity.name = NormalizeWindowName(pulse::json::ExtractString(wj, L"windowName"));
@@ -613,10 +614,7 @@ bool ParseSessionJson(const std::wstring& json, SessionSnapshot& snap) {
         ? true : pulse::json::ExtractBool(scalars, L"starredExpanded");
     snap.details_panel = pulse::json::ExtractInt(scalars, L"detailsPanel") != 0;
     snap.details_preview_only = pulse::json::ExtractBool(scalars, L"detailsPreviewOnly", false);
-    // Missing in sessions written before the switch existed: keep the old
-    // always-on behaviour.
-    snap.details_preview = json.find(L"\"detailsPreview\"") == std::wstring::npos
-        ? true : pulse::json::ExtractBool(scalars, L"detailsPreview", true);
+    snap.details_preview = pulse::json::ExtractBool(scalars, L"detailsPreview", false);
     snap.details_collapsed = ParseDetailsCollapsedMask(scalars);
     snap.details_panel_width = pulse::json::ExtractInt(scalars, L"detailsPanelWidth");
     // The stored value is the user's intent; the window caps it while drawing.

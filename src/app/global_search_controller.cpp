@@ -1,3 +1,4 @@
+#include "workbench_tools.h"
 #include "../common/runtime_log.h"
 #include "../common/picker_places_snapshot.h"
 #include "../common/dialog_auto_registration.h"
@@ -265,67 +266,31 @@ void ApplyGlobalSearchSettings(AppState& s) {
         {"running", s.core.doubleCtrl.Running()}, {"error", s.core.doubleCtrl.LastError()},
         {"hotkey_registered", s.globalSearchHotkey.Registered()}});
     if (!enabled || (!ok && !double_ctrl)) s.globalSearchWindow.Hide();
-    else s.globalSearchWindow.Prewarm(3000, [core = &s.core] {
-        if (AppState* window = core->windows.MostRecent()) PrepareGlobalSearchWindow(*window);
-    });
     s.tray_controller.SetVisible(WantsTrayIcon(s, s.hidden_to_tray));
     InvalidateRect(s.hwnd, nullptr, FALSE);
 }
 
-void ApplySearchSwitch(AppState& s, bool purge_index) {
+void ApplySearchSwitch(AppState& s, bool) {
     const bool on = s.appPrefs.search_enabled;
     s.renderer.SetSearchHidden(!on);
     if (!on) {
         if (s.addressSearching || IsAddressSearchResults(ActiveTab(s))) ExitAddressSearch(s);
-        s.globalSearchWindow.Hide();
-        // Stop the clients first so none of them starts the service again.
-        s.index.Stop();
         s.contentSearch.Stop();
-        s.networkIndex.Stop();
-        s.folderSizes.SetIndexEnabled(false);
     } else if (!s.isolatedTest && !s.shot.active) {
-        const HWND service_window = ServiceWindow(s);
-        s.index.Start(service_window, WM_INDEX_NOTIFY, WM_INDEX_SEARCH);
-        s.networkIndex.Start(service_window, WM_NETWORK_INDEX_NOTIFY, WM_NETWORK_INDEX_SEARCH);
-        s.contentSearch.Start(service_window, WM_CONTENT_SEARCH,
-            s.contentIndexObserver ? index::ContentAgentMode::Observer : index::ContentAgentMode::Instant);
-        s.folderSizes.SetIndexEnabled(true);
+        s.contentSearch.Start(ServiceWindow(s), WM_CONTENT_SEARCH, index::ContentAgentMode::Instant);
     }
-    if (!s.isolatedTest && !s.shot.active) {
-        const bool installed = s.index.ServiceInstalled();
-        // The service records the switch itself (no elevation); this can wait a
-        // few seconds for a starting service, so it runs off the UI thread.
-        const std::wstring user_index = purge_index ? index::UserIndexRoot() : std::wstring();
-        std::thread([on, purge_index, installed, user_index] {
-            if (installed) index::IndexClient::SetServiceSearch(on, purge_index);
-            if (!on && purge_index) index::IndexClient::PurgeIndexFolder(user_index);
-        }).detach();
-    }
+    s.folderSizes.SetIndexEnabled(false);
     ApplyGlobalSearchSettings(s);
     InvalidateRect(s.hwnd, nullptr, FALSE);
 }
 
 void ToggleSearchSwitch(AppState& s) {
-    bool purge = false;
-    if (s.appPrefs.search_enabled) {
-        ui::ConfirmDialogSpec spec;
-        spec.title = l10n::Get(l10n::StringId::SearchSwitchOffTitle);
-        spec.message = l10n::Get(l10n::StringId::SearchSwitchOffMessage);
-        spec.confirm_text = l10n::Get(l10n::StringId::SearchSwitchOffPurge);
-        spec.secondary_text = l10n::Get(l10n::StringId::SearchSwitchOffKeep);
-        spec.cancel_text = l10n::Get(l10n::StringId::Cancel);
-        spec.glyph = L"\xE721";
-        spec.default_choice = ui::ConfirmChoice::Secondary;
-        const auto choice = ui::ShowConfirmDialogEx(s.hwnd, spec, s.darkMode, s.accentColor);
-        if (choice == ui::ConfirmChoice::Cancel) return;
-        purge = choice == ui::ConfirmChoice::Confirm;
-    }
     s.appPrefs.search_enabled = !s.appPrefs.search_enabled;
     if (!s.isolatedTest && !s.appPrefs.Save()) {
         s.appPrefs.search_enabled = !s.appPrefs.search_enabled;
         return;
     }
-    ApplySearchSwitch(s, purge);
+    ApplySearchSwitch(s, false);
 }
 
 void PublishPickerPlaces(AppState& s, bool force) {
@@ -342,7 +307,7 @@ void PublishPickerPlaces(AppState& s, bool force) {
     snapshot.auto_jump = window->appPrefs.dialog_jump_auto;
     snapshot.remember = window->appPrefs.jump_history;
     snapshot.pinyin = window->appPrefs.search_pinyin;
-    snapshot.index = window->appPrefs.search_enabled;
+    snapshot.index = false;
     snapshot.endpoint = s.core.host.Hwnd();
     snapshot.archive_worker = app::PickerArchiveWorker();
     picker_places::CaptureTray(s.core.tray.active_shelf(), s.core.tray.ActiveShelfName(), snapshot.endpoint, snapshot);
@@ -374,7 +339,7 @@ void SendDialogJumpContext(AppState& s) {
     context.dark = window->darkMode;
     context.accent = window->accentColor;
     context.pinyin = window->appPrefs.search_pinyin;
-    context.index = window->appPrefs.search_enabled;
+    context.index = false;
     context.remember = window->appPrefs.jump_history;
     context.auto_jump = window->appPrefs.dialog_jump_auto;
     s.core.dialogJump.SetContext(std::move(context));
@@ -402,30 +367,16 @@ void ToggleGlobalSearch(AppState& s, bool double_ctrl, WPARAM trigger_token) {
     if (!s.appPrefs.global_search_enabled || !s.appPrefs.search_enabled) return;
     // Queued input may arrive after the setting was disabled.
     if (double_ctrl && (!s.appPrefs.global_search_double_ctrl || !s.core.doubleCtrl.IsCurrentTrigger(trigger_token))) return;
-    if (double_ctrl ? !s.core.doubleCtrl.Running() : !s.globalSearchHotkey.Registered()) return;
-    if (double_ctrl && DoubleCtrlWatcher::QuietMoment()) return;
-    // Two Ctrl taps over an Open / Save dialog go to its jump bar.
-    if (double_ctrl && s.core.dialogJump.FocusSearch()) return;
-    if (s.globalSearchWindow.Visibility() != app::SearchVisibility::Hidden) {
-        s.globalSearchWindow.Hide();
-        return;
-    }
-    std::wstring folder;
-    if (const auto* tab = ActiveTab(s); tab && !fs::IsVirtualPath(tab->current_path)) folder = tab->current_path;
-    PrepareGlobalSearchWindow(s);
-    if (!s.globalSearchWindow.Show(s.hwnd, s.darkMode, s.scale, folder, s.appPrefs.search_pinyin, {},
-        double_ctrl ? app::SearchTrigger::DoubleCtrl : app::SearchTrigger::Hotkey)) {
-        RevealWindow(s);
-        s.notification_toast.ShowError(s.hwnd, l10n::Get(l10n::StringId::GlobalSearch),
-            l10n::Get(l10n::StringId::GlobalSearchOpenFailed));
-    }
+    if (double_ctrl && (!s.core.doubleCtrl.Running() || DoubleCtrlWatcher::QuietMoment() || s.core.dialogJump.FocusSearch())) return;
+    ShowGlobalSearchWithQuery(s, {});
 }
 
 bool ShowGlobalSearchWithQuery(AppState& s, const std::wstring& query) {
     if (!s.appPrefs.search_enabled) return false;
-    diagnostics::runtime::Event("search_summon_external", {{"visible", s.globalSearchWindow.Visible()}});
-    PrepareGlobalSearchWindow(s);
-    return s.globalSearchWindow.Show(s.hwnd, s.darkMode, s.scale, std::wstring{}, s.appPrefs.search_pinyin, query, app::SearchTrigger::External);
+    const DWORD error = workbench::Search(query);
+    if (error) s.notification_toast.ShowError(s.hwnd, l10n::Get(l10n::StringId::GlobalSearch),
+        l10n::Get(error == ERROR_FILE_NOT_FOUND ? l10n::StringId::WorkbenchEverything : l10n::StringId::GlobalSearchOpenFailed));
+    return error == ERROR_SUCCESS;
 }
 
 void ShutdownGlobalSearch(AppState& s) {

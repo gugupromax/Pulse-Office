@@ -26,7 +26,6 @@ bool HoverPreviewHoldsPointer(AppState& s, POINT point);
 bool HoverPreviewMessage(AppState& s, HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam);
 // Space while the card shows: its file is selected and opens in quick look.
 // False when no card is shown (Space then previews the selection as before).
-bool OpenHoverPreviewInQuickLook(AppState& s);
 // This frame's card for the renderer; a card whose row is gone or scrolled
 // away is dropped.
 // GUI verification (--shot-hover-preview N): shows the card over the Nth file

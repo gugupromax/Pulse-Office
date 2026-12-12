@@ -1256,7 +1256,7 @@ SettingsContentHelp	IDS_SETTINGS_UI_1914	1914	内容搜索使用与文件名相�
 SettingsContentOptions	IDS_SETTINGS_UI_1915	1915	文本编码	Text encoding	文字編碼
 SettingsContentOptionsDesc	IDS_SETTINGS_UI_1916	1916	选择纯文本文件的解码方式，应用于所有索引磁盘	Choose the text encoding for all indexed drives	選擇純文字檔案的解碼方式，套用於所有索引磁碟
 SettingsImmediate	IDS_SETTINGS_UI_1917	1917	更改即时生效	Changes take effect immediately	更改即時生效
-SettingsFilenameIndex	IDS_SETTINGS_UI_1918	1918	文件名索引	File-name index	檔名索引
+SettingsFilenameIndex	IDS_SETTINGS_UI_1918	1918	全盘文件搜索	Full-disk file search	全磁碟檔案搜尋
 SettingsNoMatches	IDS_SETTINGS_UI_1919	1919	没有匹配的设置	No matching settings	沒有符合的設定
 SettingsUnavailable	IDS_SETTINGS_UI_1920	1920	暂不可用	Unavailable	暫不可用
 SettingsDensityCompact	IDS_SETTINGS_UI_1921	1921	紧凑	Compact	緊湊
@@ -2478,7 +2478,7 @@ OpUndone	IDS_OP_UNDONE	3641	已撤销	Undone	已復原
 RenameExtensionConfirm	IDS_RENAME_EXTENSION_CONFIRM	3642	改了扩展名，文件可能无法打开。按 Enter 确认，Esc 返回	Changing the extension may make the file unusable. Enter to confirm, Esc to go back	變更副檔名後，檔案可能無法開啟。按 Enter 確認，Esc 返回
 PhotoWall	IDS_PHOTO_WALL	3643	照片墙	Photo wall	相片牆
 SearchSwitch	IDS_SEARCH_SWITCH	3644	搜索与索引	Search and indexing	搜尋與索引
-SearchSwitchDesc	IDS_SEARCH_SWITCH_DESC	3645	运行索引服务，提供地址栏搜索、全局搜索和内容搜索。关闭后只保留当前文件夹筛选	Runs the index service for address bar, global and content search. When off, only the folder filter remains	執行索引服務，提供網址列搜尋、全域搜尋和內容搜尋。關閉後只保留目前資料夾篩選
+SearchSwitchDesc	IDS_SEARCH_SWITCH_DESC	3645	全盘文件名搜索使用 Everything。当前文件夹筛选可独立使用。	Everything handles full-disk file searches. The current-folder filter works independently.	全磁碟檔名搜尋使用 Everything。目前資料夾篩選可獨立使用。
 SearchSwitchOffTitle	IDS_SEARCH_SWITCH_OFF_TITLE	3646	关闭搜索与索引？	Turn off search and indexing?	關閉搜尋與索引？
 SearchSwitchOffMessage	IDS_SEARCH_SWITCH_OFF_MESSAGE	3647	索引服务会停止，开机后也不再运行。地址栏搜索、全局搜索和内容搜索将隐藏，当前文件夹筛选（Ctrl+F）仍可使用。此设置对这台电脑上的所有用户生效。	The index service stops and will not run at startup. Address bar, global and content search are hidden; the folder filter (Ctrl+F) still works. This applies to every user on this PC.	索引服務會停止，開機後也不再執行。網址列搜尋、全域搜尋和內容搜尋將隱藏，目前資料夾篩選（Ctrl+F）仍可使用。此設定對這台電腦上的所有使用者生效。
 SearchSwitchOffPurge	IDS_SEARCH_SWITCH_OFF_PURGE	3648	关闭并删除索引	Turn off and delete index	關閉並刪除索引
@@ -6621,3 +6621,149 @@ QuickLookFilterPhotos	IDS_QUICK_LOOK_FILTER_PHOTOS	7995	图片	Photos	圖片
 QuickLookFilterVideos	IDS_QUICK_LOOK_FILTER_VIDEOS	7996	视频	Videos	影片
 QuickLookImmersive	IDS_QUICK_LOOK_IMMERSIVE	7997	沉浸式看图	Photo viewer layout	沉浸式看圖
 DockStackRemove	IDS_DOCK_STACK_REMOVE	7993	从程序坞移除	Remove from Dock	從程式塢移除
+OfficeZipSelection	IDS_OFFICE_ZIP_SELECTION	7999	压缩为 ZIP	Compress to ZIP	壓縮成 ZIP
+OfficeEditFile	IDS_OFFICE_EDIT_FILE	8000	编辑	Edit	編輯
+OfficeRecognizeText	IDS_OFFICE_RECOGNIZE_TEXT	8001	OCR 识别文字	Recognize text (OCR)	OCR 辨識文字
+OfficeDiscardEdit	IDS_OFFICE_DISCARD_EDIT	8002	放弃未保存的修改？	Discard unsaved changes?	放棄未儲存的修改？
+OfficeFileChanged	IDS_OFFICE_FILE_CHANGED	8003	文件已在其他程序中修改。请重新打开后再编辑。	The file changed outside Pulse. Reopen it before editing.	檔案已在其他程式中修改。請重新開啟後再編輯。
+OfficeReadFailed	IDS_OFFICE_READ_FAILED	8004	无法读取此文件。编辑支持 UTF-8 编码的纯文本和 Markdown。	Could not read this file. Edit supports UTF-8 plain text and Markdown.	無法讀取此檔案。編輯支援 UTF-8 編碼的純文字和 Markdown。
+OfficeOcrFailed	IDS_OFFICE_OCR_FAILED	8005	OCR 未能识别此文件。	OCR could not read this file.	OCR 無法辨識此檔案。
+OfficeNoText	IDS_OFFICE_NO_TEXT	8006	未识别到文字。	No text was recognized.	未辨識到文字。
+OfficeOcrWorking	IDS_OFFICE_OCR_WORKING	8007	正在本地识别文字…	Recognizing text locally…	正在本機辨識文字…
+OfficeSaveFailed	IDS_OFFICE_SAVE_FAILED	8008	无法保存文件，当前修改仍保留在编辑框中。	Could not save the file. Your changes are still in the editor.	無法儲存檔案，目前修改仍保留在編輯框中。
+OfficeImageConvert	IDS_OFFICE_IMAGE_CONVERT	8009	图片转换…	Convert images…	圖片轉換…
+OfficeImageConvertTitle	IDS_OFFICE_IMAGE_CONVERT_TITLE	8010	图片转换	Image conversion	圖片轉換
+OfficeImageConvertFormat	IDS_OFFICE_IMAGE_CONVERT_FORMAT	8011	输出格式	Output format	輸出格式
+OfficeImageConvertHint	IDS_OFFICE_IMAGE_CONVERT_HINT	8012	结果保存在原图旁边，重名时自动编号；原图保留。	Saved beside each original with numbered names; originals stay unchanged.	結果儲存在原圖旁，重名時自動編號；原圖保留。
+OfficeImageConvertJpegNote	IDS_OFFICE_IMAGE_CONVERT_JPEG_NOTE	8013	JPEG 的透明区域会填充为白色。	Transparent areas become white in JPEG.	JPEG 的透明區域會填充為白色。
+OfficeImageConvertStart	IDS_OFFICE_IMAGE_CONVERT_START	8014	开始转换	Start conversion	開始轉換
+OfficeImageConvertWorking	IDS_OFFICE_IMAGE_CONVERT_WORKING	8015	正在转换 %d/%d…	Converting %d/%d…	正在轉換 %d/%d…
+OfficeImageConvertDone	IDS_OFFICE_IMAGE_CONVERT_DONE	8016	已转换 %d 张，失败 %d 张。	Converted %d, failed %d.	已轉換 %d 張，失敗 %d 張。
+OfficeImageConvertFailedName	IDS_OFFICE_IMAGE_CONVERT_FAILED_NAME	8017	%s 转换失败。	Could not convert %s.	%s 轉換失敗。
+OfficeImageConvertSelected	IDS_OFFICE_IMAGE_CONVERT_SELECTED	8018	已选 %d 张图片	%d images selected	已選 %d 張圖片
+OfficeImageConvertNone	IDS_OFFICE_IMAGE_CONVERT_NONE	8019	所选内容中没有可转换的图片。	The selection has no convertible images.	所選內容中沒有可轉換的圖片。
+OfficeImageConvertPng	IDS_OFFICE_IMAGE_CONVERT_PNG	8020	PNG（无损）	PNG (lossless)	PNG（無損）
+OfficeImageConvertJpeg	IDS_OFFICE_IMAGE_CONVERT_JPEG	8021	JPEG	JPEG	JPEG
+OfficeImageConvertWebp	IDS_OFFICE_IMAGE_CONVERT_WEBP	8022	WebP	WebP	WebP
+TodoSidebarTitle	IDS_TODO_SIDEBAR_TITLE	8023	待办	To-do	待辦
+TodoAdd	IDS_TODO_ADD	8024	新建待办…	New to-do…	新增待辦…
+TodoAddTitle	IDS_TODO_ADD_TITLE	8025	新建待办	New to-do	新增待辦
+TodoRenameTitle	IDS_TODO_RENAME_TITLE	8026	重命名待办	Rename to-do	重新命名待辦
+TodoTextHint	IDS_TODO_TEXT_HINT	8027	写下要做的事	What needs doing	寫下要做的事
+TodoMarkDone	IDS_TODO_MARK_DONE	8028	标记为完成	Mark as done	標記為完成
+TodoMarkOpen	IDS_TODO_MARK_OPEN	8029	标记为未完成	Mark as not done	標記為未完成
+TodoDelete	IDS_TODO_DELETE	8030	删除待办	Delete to-do	刪除待辦
+TodoDeleteQuestion	IDS_TODO_DELETE_QUESTION	8031	删除这条待办？	Delete this to-do?	刪除這條待辦？
+TodoNameRequired	IDS_TODO_NAME_REQUIRED	8032	待办内容不能为空。	The to-do text cannot be empty.	待辦內容不能為空。
+TodoEmptyHint	IDS_TODO_EMPTY_HINT	8033	还没有待办	No to-dos yet	還沒有待辦
+OfficeExtractTitle	IDS_OFFICE_EXTRACT_TITLE	8034	解压…	Extract…	解壓縮…
+OfficeExtractHint	IDS_OFFICE_EXTRACT_HINT	8035	解压到压缩包旁的新文件夹。需要密码时请输入密码。	Extract to a new folder beside the archive. Enter a password if required.	解壓縮到壓縮檔旁的新資料夾。需要密碼時請輸入密碼。
+OfficeExtractWorking	IDS_OFFICE_EXTRACT_WORKING	8036	正在解压…	Extracting…	正在解壓縮…
+OfficeExtractDone	IDS_OFFICE_EXTRACT_DONE	8037	已解压到	Extracted to	已解壓縮至
+OfficeExtractFailed	IDS_OFFICE_EXTRACT_FAILED	8038	解压失败。请检查文件和密码。	Extraction failed. Check the file and password.	解壓縮失敗。請檢查檔案和密碼。
+OfficeExtractStart	IDS_OFFICE_EXTRACT_START	8039	开始解压	Extract	開始解壓縮
+OfficeExtractEngineMissing	IDS_OFFICE_EXTRACT_ENGINE_MISSING	8040	找不到内置解压组件，请重新安装应用。	The built-in extraction component is unavailable. Reinstall the app.	找不到內建解壓縮元件，請重新安裝應用程式。
+OfficeSystemTools	IDS_OFFICE_SYSTEM_TOOLS	8041	系统工具	System tools	系統工具
+OfficeSystemContext	IDS_OFFICE_SYSTEM_CONTEXT	8042	右键菜单管理	Context menus	右鍵選單管理
+OfficeSystemStartup	IDS_OFFICE_SYSTEM_STARTUP	8043	Windows 自启项	Startup apps	Windows 自啟項目
+OfficeSystemDefaultApps	IDS_OFFICE_SYSTEM_DEFAULT_APPS	8044	默认打开方式	Default apps	預設開啟方式
+OfficeSystemMemory	IDS_OFFICE_SYSTEM_MEMORY	8045	内存优化	Memory optimization	記憶體最佳化
+OfficeSystemCleanup	IDS_OFFICE_SYSTEM_CLEANUP	8046	C 盘清理	C drive cleanup	C 槽清理
+OfficeSystemUpdate	IDS_OFFICE_SYSTEM_UPDATE	8047	Windows 更新	Windows Update	Windows 更新
+OfficeSystemFirewall	IDS_OFFICE_SYSTEM_FIREWALL	8048	程序防火墙	App firewall	程式防火牆
+OfficeSystemPopup	IDS_OFFICE_SYSTEM_POPUP	8049	弹窗拦截	Popup blocking	彈出視窗攔截
+OfficeSystemOpenWith	IDS_OFFICE_SYSTEM_OPEN_WITH	8050	打开方式软件	Open-with apps	開啟方式軟體
+OfficeSysEnable	IDS_OFFICE_SYS_ENABLE	8052	启用	Enable	啟用
+OfficeSysDisable	IDS_OFFICE_SYS_DISABLE	8053	禁用	Disable	停用
+OfficeSysName	IDS_OFFICE_SYS_NAME	8054	名称	Name	名稱
+OfficeSysStatus	IDS_OFFICE_SYS_STATUS	8055	状态	Status	狀態
+OfficeSysLocation	IDS_OFFICE_SYS_LOCATION	8056	来源 / 位置	Source / location	來源 / 位置
+OfficeSysEnabled	IDS_OFFICE_SYS_ENABLED	8057	已启用	Enabled	已啟用
+OfficeSysDisabled	IDS_OFFICE_SYS_DISABLED	8058	已禁用	Disabled	已停用
+OfficeSysUnknown	IDS_OFFICE_SYS_UNKNOWN	8059	无法确认	Unknown	無法確認
+OfficeSysLoading	IDS_OFFICE_SYS_LOADING	8060	正在读取…	Loading…	正在讀取…
+OfficeSysFailed	IDS_OFFICE_SYS_FAILED	8061	操作未完成。	Operation did not complete.	操作未完成。
+OfficeSysSuccess	IDS_OFFICE_SYS_SUCCESS	8062	操作完成。	Operation completed.	操作完成。
+OfficeSysSelectRow	IDS_OFFICE_SYS_SELECT_ROW	8063	请先选择一项。	Select an item first.	請先選擇一項。
+OfficeSysStartupHint	IDS_OFFICE_SYS_STARTUP_HINT	8064	选择启动项后，可启用或禁用。	Select a startup item to enable or disable it.	選擇啟動項目後，可啟用或停用。
+OfficeSysPartial	IDS_OFFICE_SYS_PARTIAL	8065	部分来源无法读取，请检查权限。	Some sources could not be read. Check permissions.	部分來源無法讀取，請檢查權限。
+OfficeSysMemoryHint	IDS_OFFICE_SYS_MEMORY_HINT	8066	整理当前用户会话中可访问程序的工作集。	Trim working sets of accessible programs in this user session.	整理目前使用者工作階段中可存取程式的工作集。
+OfficeSysMemoryRun	IDS_OFFICE_SYS_MEMORY_RUN	8067	整理内存	Trim memory	整理記憶體
+OfficeSysMemoryStats	IDS_OFFICE_SYS_MEMORY_STATS	8068	总内存 %llu MB，可用 %llu MB，使用率 %u%%。	Total %llu MB, available %llu MB, usage %u%%.	總記憶體 %llu MB，可用 %llu MB，使用率 %u%%。
+OfficeSysMemoryResult	IDS_OFFICE_SYS_MEMORY_RESULT	8069	已处理 %u 个程序，失败 %u 个，无法访问 %u 个。	Processed %u programs, %u failed, %u inaccessible.	已處理 %u 個程式，失敗 %u 個，無法存取 %u 個。
+OfficeSysCleanupHint	IDS_OFFICE_SYS_CLEANUP_HINT	8070	选择位置并扫描，选中要删除的文件后再清理。	Choose a location and scan. Select files to delete.	選擇位置並掃描，選取要刪除的檔案後再清理。
+OfficeSysCleanupScan	IDS_OFFICE_SYS_CLEANUP_SCAN	8071	扫描	Scan	掃描
+OfficeSysCleanupRun	IDS_OFFICE_SYS_CLEANUP_RUN	8072	清理选中项	Delete selected	清理選取項目
+OfficeSysCleanupConfirm	IDS_OFFICE_SYS_CLEANUP_CONFIRM	8073	删除选中的文件？此操作不能撤销。	Delete the selected files? This cannot be undone.	刪除選取的檔案？此操作無法復原。
+OfficeSysCleanupUserTemp	IDS_OFFICE_SYS_CLEANUP_USER_TEMP	8074	当前用户临时文件	User temporary files	目前使用者暫存檔
+OfficeSysCleanupWinTemp	IDS_OFFICE_SYS_CLEANUP_WIN_TEMP	8075	Windows 临时文件	Windows temporary files	Windows 暫存檔
+OfficeSysCleanupEdge	IDS_OFFICE_SYS_CLEANUP_EDGE	8076	Edge 默认配置缓存	Edge default profile cache	Edge 預設設定檔快取
+OfficeSysCleanupChrome	IDS_OFFICE_SYS_CLEANUP_CHROME	8077	Chrome 默认配置缓存	Chrome default profile cache	Chrome 預設設定檔快取
+OfficeSysCleanupCount	IDS_OFFICE_SYS_CLEANUP_COUNT	8078	扫描到 %llu 个文件，%llu MB。	Found %llu files, %llu MB.	掃描到 %llu 個檔案，%llu MB。
+OfficeSysCleanupResult	IDS_OFFICE_SYS_CLEANUP_RESULT	8079	已删除 %llu 个文件，%llu MB；失败 %llu 个。	Deleted %llu files, %llu MB; %llu failed.	已刪除 %llu 個檔案，%llu MB；失敗 %llu 個。
+OfficeSysBytes	IDS_OFFICE_SYS_BYTES	8080	大小	Size	大小
+OfficeSysChooseApp	IDS_OFFICE_SYS_CHOOSE_APP	8081	选择程序…	Choose app…	選擇程式…
+OfficeSysAllowIn	IDS_OFFICE_SYS_ALLOW_IN	8082	允许入站	Allow inbound	允許輸入
+OfficeSysBlockIn	IDS_OFFICE_SYS_BLOCK_IN	8083	阻止入站	Block inbound	封鎖輸入
+OfficeSysAllowOut	IDS_OFFICE_SYS_ALLOW_OUT	8084	允许出站	Allow outbound	允許輸出
+OfficeSysBlockOut	IDS_OFFICE_SYS_BLOCK_OUT	8085	阻止出站	Block outbound	封鎖輸出
+OfficeSysRemoveIn	IDS_OFFICE_SYS_REMOVE_IN	8086	移除入站规则	Remove inbound	移除輸入規則
+OfficeSysRemoveOut	IDS_OFFICE_SYS_REMOVE_OUT	8087	移除出站规则	Remove outbound	移除輸出規則
+OfficeSysFirewallHint	IDS_OFFICE_SYS_FIREWALL_HINT	8088	选择程序或双击已有规则，管理 Pulse 创建的入站和出站规则。	Choose an app or open an existing Pulse rule to manage inbound and outbound rules.	選擇程式或按兩下現有規則，管理 Pulse 建立的輸入和輸出規則。
+OfficeSysFirewallNone	IDS_OFFICE_SYS_FIREWALL_NONE	8089	未创建 Pulse 规则	No Pulse rule	未建立 Pulse 規則
+OfficeSysAllow	IDS_OFFICE_SYS_ALLOW	8090	允许	Allow	允許
+OfficeSysBlock	IDS_OFFICE_SYS_BLOCK	8091	阻止	Block	封鎖
+OfficeSysInbound	IDS_OFFICE_SYS_INBOUND	8092	入站	Inbound	輸入
+OfficeSysOutbound	IDS_OFFICE_SYS_OUTBOUND	8093	出站	Outbound	輸出
+OfficeSysUpdateHint	IDS_OFFICE_SYS_UPDATE_HINT	8094	管理 Windows Update 服务；恢复时使用本工具保存的原启动配置。	Manage the Windows Update service and restore its saved startup configuration.	管理 Windows Update 服務；還原時使用本工具儲存的原啟動設定。
+OfficeSysUpdateDisable	IDS_OFFICE_SYS_UPDATE_DISABLE	8095	禁用更新服务	Disable update service	停用更新服務
+OfficeSysUpdateRestore	IDS_OFFICE_SYS_UPDATE_RESTORE	8096	恢复更新服务	Restore update service	還原更新服務
+OfficeSysUpdateConfirm	IDS_OFFICE_SYS_UPDATE_CONFIRM	8097	禁用 Windows Update 服务？	Disable the Windows Update service?	停用 Windows Update 服務？
+OfficeSysUpdateState	IDS_OFFICE_SYS_UPDATE_STATE	8098	启动方式：%ls；服务状态：%ls。	Startup: %ls; service: %ls.	啟動方式：%ls；服務狀態：%ls。
+OfficeSysDefaultHint	IDS_OFFICE_SYS_DEFAULT_HINT	8099	输入扩展名查询当前默认程序；更改由 Windows 默认应用设置完成。	Enter an extension to check its default app. Change it in Windows default app settings.	輸入副檔名查詢目前預設程式；更改由 Windows 預設應用程式設定完成。
+OfficeSysDefaultQuery	IDS_OFFICE_SYS_DEFAULT_QUERY	8100	查询	Look up	查詢
+OfficeSysDefaultOpen	IDS_OFFICE_SYS_DEFAULT_OPEN	8101	Windows 默认应用	Default apps in Windows	Windows 預設應用程式
+OfficeSysPopupHint	IDS_OFFICE_SYS_POPUP_HINT	8102	选择窗口创建规则；允许规则优先于隐藏和关闭规则。	Select a window to create a rule. Allow rules take precedence.	選擇視窗建立規則；允許規則優先於隱藏和關閉規則。
+OfficeSysPopupWindows	IDS_OFFICE_SYS_POPUP_WINDOWS	8103	当前窗口	Open windows	目前視窗
+OfficeSysPopupRules	IDS_OFFICE_SYS_POPUP_RULES	8104	已保存规则	Saved rules	已儲存規則
+OfficeSysPopupAllow	IDS_OFFICE_SYS_POPUP_ALLOW	8105	允许	Allow	允許
+OfficeSysPopupHide	IDS_OFFICE_SYS_POPUP_HIDE	8106	隐藏	Hide	隱藏
+OfficeSysPopupClose	IDS_OFFICE_SYS_POPUP_CLOSE	8107	关闭窗口	Close window	關閉視窗
+OfficeSysPopupRemove	IDS_OFFICE_SYS_POPUP_REMOVE	8108	删除规则	Delete rule	刪除規則
+OfficeSysPopupNoTitle	IDS_OFFICE_SYS_POPUP_NO_TITLE	8109	无标题	No title	無標題
+OfficeSysUpdatePartial	IDS_OFFICE_SYS_UPDATE_PARTIAL	8110	服务已发生部分变更，恢复记录仍保留。	The service was partially changed; its recovery record remains available.	服務已發生部分變更，還原紀錄仍保留。
+OfficeSysUpdateAuto	IDS_OFFICE_SYS_UPDATE_AUTO	8111	自动	Automatic	自動
+OfficeSysUpdateManual	IDS_OFFICE_SYS_UPDATE_MANUAL	8112	手动	Manual	手動
+OfficeSysUpdateRunning	IDS_OFFICE_SYS_UPDATE_RUNNING	8113	运行中	Running	執行中
+OfficeSysUpdateStopped	IDS_OFFICE_SYS_UPDATE_STOPPED	8114	已停止	Stopped	已停止
+OfficeSysUpdatePending	IDS_OFFICE_SYS_UPDATE_PENDING	8115	正在切换	Changing	正在切換
+OfficeSysTask	IDS_OFFICE_SYS_TASK	8116	计划任务	Scheduled task	排程工作
+OfficeSysService	IDS_OFFICE_SYS_SERVICE	8117	服务	Service	服務
+OfficeSysIsolatedBlocked	IDS_OFFICE_SYS_ISOLATED_BLOCKED	8118	隔离测试模式不会更改本机系统。	System changes are disabled in isolated tests.	隔離測試模式不會更改本機系統。
+OfficeSysAdminRequired	IDS_OFFICE_SYS_ADMIN_REQUIRED	8119	请以管理员身份运行后重试。	Run as administrator and try again.	請以系統管理員身分執行後重試。
+OfficeSysFirewallToggle	IDS_OFFICE_SYS_FIREWALL_TOGGLE	8120	切换启停	Toggle selected rule	切換啟停
+OfficeSysFiles	IDS_OFFICE_SYS_FILES	8121	个文件	files	個檔案
+OfficeSysCleanupCrash	IDS_OFFICE_SYS_CLEANUP_CRASH	8122	用户程序崩溃转储	User crash dumps	使用者程式當機傾印
+OfficeSysCleanupShader	IDS_OFFICE_SYS_CLEANUP_SHADER	8123	DirectX 着色器缓存	DirectX shader cache	DirectX 著色器快取
+OfficeSysCleanupMinidump	IDS_OFFICE_SYS_CLEANUP_MINIDUMP	8124	Windows 小型转储	Windows minidumps	Windows 小型傾印
+OfficeSysCleanupUpdate	IDS_OFFICE_SYS_CLEANUP_UPDATE	8125	Windows 更新下载缓存	Windows Update download cache	Windows 更新下載快取
+OfficeSysEmptyRecycle	IDS_OFFICE_SYS_EMPTY_RECYCLE	8126	清空 C 盘回收站	Empty C drive recycle bin	清空 C 槽資源回收筒
+OfficeSysEmptyRecycleConfirm	IDS_OFFICE_SYS_EMPTY_RECYCLE_CONFIRM	8127	永久清空 C 盘回收站中的项目？	Permanently empty the C drive recycle bin?	永久清空 C 槽資源回收筒中的項目？
+OfficeSysFirewallList	IDS_OFFICE_SYS_FIREWALL_LIST	8128	查看规则	Existing rules	查看規則
+OfficeSysFirewallOpenRow	IDS_OFFICE_SYS_FIREWALL_OPEN_ROW	8129	请双击规则以选择对应程序。	Double-click a rule to select its app.	請按兩下規則以選擇對應程式。
+OfficeSysStartupSettings	IDS_OFFICE_SYS_STARTUP_SETTINGS	8130	Windows 启动应用	Windows startup apps	Windows 啟動應用程式
+OfficeTextConvert	IDS_OFFICE_TEXT_CONVERT	8131	转换文本编码…	Convert text encoding…	轉換文字編碼…
+OfficeTextSource	IDS_OFFICE_TEXT_SOURCE	8132	源文件编码	Source encoding	來源檔案編碼
+OfficeTextTarget	IDS_OFFICE_TEXT_TARGET	8133	输出编码	Output encoding	輸出編碼
+OfficeTextAuto	IDS_OFFICE_TEXT_AUTO	8134	自动识别	Automatic detection	自動偵測
+OfficeTextHint	IDS_OFFICE_TEXT_HINT	8135	转换后的文件保存在原文件旁，原文件不变；无法识别时请手动选择源编码。	Converted files are saved beside the originals. Choose the source encoding if detection fails.	轉換後的檔案儲存在原檔旁，原檔不變；無法偵測時請手動選擇來源編碼。
+OfficeDocumentConvert	IDS_OFFICE_DOCUMENT_CONVERT	8136	转换为 PDF…	Convert to PDF…	轉換為 PDF…
+OfficeDocumentHint	IDS_OFFICE_DOCUMENT_HINT	8137	使用随程序提供的排版组件转换 Word 文档。PDF 保存在原文件旁，原文件不变。	Convert Word documents using the bundled layout engine. PDFs are saved beside the originals.	使用隨程式提供的排版元件轉換 Word 文件。PDF 儲存在原檔旁，原檔不變。
+OfficeFilesConvertDone	IDS_OFFICE_FILES_CONVERT_DONE	8138	已转换 %d 个文件，失败 %d 个。	Converted %d files; %d failed.	已轉換 %d 個檔案，失敗 %d 個。
+WorkbenchEverything	IDS_WORKBENCH_EVERYTHING	8139	未找到 Everything。请安装 voidtools Everything 或先打开其搜索窗口。	Everything was not found. Install voidtools Everything or open its search window.	找不到 Everything。請安裝 voidtools Everything 或先開啟其搜尋視窗。
+WorkbenchSevenZip	IDS_WORKBENCH_SEVEN_ZIP	8140	未找到独立 7-Zip。请安装官方 Windows 桌面版。	7-Zip was not found. Install the official Windows desktop version.	找不到獨立 7-Zip。請安裝官方 Windows 桌面版。
+WorkbenchSevenZipOpen	IDS_WORKBENCH_SEVEN_ZIP_OPEN	8141	用 7-Zip 浏览	Browse with 7-Zip	用 7-Zip 瀏覽
+WorkbenchSevenZipExtract	IDS_WORKBENCH_SEVEN_ZIP_EXTRACT	8142	用 7-Zip 解压…	Extract with 7-Zip…	用 7-Zip 解壓縮…
+WorkbenchSevenZipCreate	IDS_WORKBENCH_SEVEN_ZIP_CREATE	8143	用 7-Zip 压缩…	Compress with 7-Zip…	用 7-Zip 壓縮…
+OfficeSaveVersionsKept	IDS_OFFICE_SAVE_VERSIONS_KEPT	8144	两个版本都已保留。下方第一条是保存前的版本，第二条是你编辑的版本。	Both versions were kept. The first path is the previous version. The second is your edited version.	兩個版本都已保留。下方第一條是儲存前的版本，第二條是你編輯的版本。
+TodoSaveFailed	IDS_TODO_SAVE_FAILED	8145	无法保存待办更改，请重试。	Could not save your to-do changes. Try again.	無法儲存待辦變更，請重試。

@@ -1,4 +1,5 @@
 #include "tab_width_fit.h"
+// Modified from Pulse v1.0.62 for the file manager's title-bar layout. See NOTICE.
 #include "pane_header_icons.h"
 #include "tab_rows_layout.h"
 #include "tab_pager_layout.h"
@@ -65,6 +66,7 @@ struct MockupInk {
     D2D1_COLOR_F accent_fg, accent_soft, accent_soft2, text3;
     D2D1_COLOR_F ok, ok_soft, warn, warn_soft, danger, danger_soft;
 };
+constexpr float kTitleSidebarToggleSlotDip = 40.0f;
 MockupInk MakeMockupInk(const Theme& theme, bool dark) {
     MockupInk ink{};
     const bool high_contrast = IsHighContrast();
@@ -429,7 +431,7 @@ ToolbarLayout MainRenderer::ToolbarLayoutAt(float w, float create_width, float f
         out.overflow = {x, top, x + button, bottom};
         if (!embedded_ && !TabStripShown()) {
             const float t = (title_bar_height_ - 32.0f * scale_) * 0.5f;
-            const float bx = std::max(title_brand_width_, 78.0f * scale_);
+            const float bx = std::max(title_brand_width_, kTitleSidebarToggleSlotDip * scale_);
             out.tab_list = {bx, t, bx + kTabSwitcherDip * scale_, t + 32.0f * scale_};
         }
         return out;
@@ -440,7 +442,7 @@ ToolbarLayout MainRenderer::ToolbarLayoutAt(float w, float create_width, float f
                                      selection_span, pins, navigation_can_forward_);
         if (!embedded_ && !TabStripShown()) {
             const float top = (title_bar_height_ - 32.0f * scale_) * 0.5f;
-            const float x = std::max(title_brand_width_, 78.0f * scale_);
+            const float x = std::max(title_brand_width_, kTitleSidebarToggleSlotDip * scale_);
             out.tab_list = {x, top, x + kTabSwitcherDip * scale_, top + 32.0f * scale_};
         }
         if (EmbeddedPickerLayout()) {
@@ -463,9 +465,9 @@ ToolbarLayout MainRenderer::ToolbarLayoutAt(float w, float create_width, float f
                                           filter_width, pin_count_, selection_span, pins);
     const TitleChrome chrome = MakeTitleChrome(w, scale_, title_bar_height_, ui_chrome_.title_buttons);
     const float row_top = (title_bar_height_ - 36.0f * scale_) * 0.5f - 4.0f * scale_;
-    // After the brand: aligned with the sidebar (vertical tabs) or right after
-    // the compact mark + name + toggle (地址栏并入标题栏).
-    const float row_left = BrandAligned() ? TitleSidebarWidth(w) : std::max(title_brand_width_, 78.0f * scale_);
+    // Align the address row with the sidebar or place it after the title controls.
+    const float row_left = BrandAligned() ? TitleSidebarWidth(w)
+        : std::max(title_brand_width_, kTitleSidebarToggleSlotDip * scale_);
     const ToolbarLayout row = MakeToolbarLayout(chrome.windows_left - 4.0f * scale_, scale_, row_top,
                                                 margin_, create_width, row_left, 0.0f, search_hidden_ ? -1.0f : search_min_dip_,
                                                 0, 0, 0, 0, 0, {}, navigation_can_forward_);
@@ -518,20 +520,17 @@ ID2D1Bitmap* MainRenderer::AppIconBitmap(const common::MenuIconRef& pixels) {
 float MainRenderer::TitleBrandWidth(const WindowViewModel& vm, float w) const {
     const float aligned = TitleSidebarWidth(w);
     title_brand_width_ = aligned;
-    title_brand_name_ = true;
     if (BrandAligned() || embedded_ || !compositor_) return aligned;
-    if (w < 360.0f*scale_) { title_brand_name_ = false; return title_brand_width_ = 54.0f*scale_; }
-    const float logo = 78 * scale_; // 12 + 24 mark + 4 + 34 toggle + 4
-    const bool rail = user_sidebar_collapsed_ || SidebarAutoCollapsed(w);
-    if (rail) {
-        title_brand_name_ = false;
-        return title_brand_width_ = logo;
-    }
-    const auto* name = vm.window_identity && !vm.window_identity_name.empty() ? &vm.window_identity_name : nullptr;
+    const bool named_window = vm.window_identity && !vm.window_identity_name.empty();
+    if (!named_window)
+        return title_brand_width_ = (w < 360.0f * scale_ ? 32.0f : kTitleSidebarToggleSlotDip) * scale_;
+    if (w < 360.0f * scale_) return title_brand_width_ = 54.0f * scale_;
+    const float compact_identity = 78.0f * scale_;
+    if (user_sidebar_collapsed_ || SidebarAutoCollapsed(w))
+        return title_brand_width_ = compact_identity;
     const float name_width = MeasureTextWidth(compositor_->DwriteFactory(), compositor_->HeaderFormat(),
-        name ? *name : std::wstring(L"Pulse"));
-    const float named = 88 * scale_ + (std::min)(name_width + (name ? 22 * scale_ : 0), 140 * scale_);
-    // No tab strip to share the row with (地址栏并入标题栏): the name stays.
+        vm.window_identity_name);
+    const float named = 60.0f * scale_ + (std::min)(name_width + 22.0f * scale_, 140.0f * scale_);
     if (!TabStripShown()) return title_brand_width_ = named;
     float natural = 0, minimum = 0, groups = 0;
     int count = 0;
@@ -557,8 +556,7 @@ float MainRenderer::TitleBrandWidth(const WindowViewModel& vm, float w) const {
 
     if ((vm.tab_layout != 0 && natural <= right - named - margin_) || minimum <= right - named - margin_)
         return title_brand_width_ = named;
-    title_brand_name_ = false;
-    return title_brand_width_ = logo;
+    return title_brand_width_ = compact_identity;
 }
 
 D2D1_RECT_F MainRenderer::SidebarToggleRect(float w) const {
@@ -576,11 +574,8 @@ D2D1_RECT_F MainRenderer::SidebarToggleRect(float w) const {
     return D2D1::RectF(right - size, top, right, top + size);
 }
 
-// Dot and name sit where the product name is, after the mark: 6 dip padding,
-// a 10 dip dot, 6 dip gap, the name, 6 dip padding; never under the sidebar
-// toggle. Without room for that (the icon rail, a narrow sidebar) a dot sits
-// on the lower right corner of the mark, or of the toggle where the toggle
-// stands in for the mark.
+// A named window gets a dot and label before the sidebar toggle. Compact
+// layouts keep the dot available even when the full name will not fit.
 MainRenderer::WindowIdentityGeometry MainRenderer::WindowIdentityLayout(const WindowViewModel& vm, float w) const {
     const float brand = TitleBrandWidth(vm, w);
     WindowIdentityGeometry g;
@@ -589,7 +584,7 @@ MainRenderer::WindowIdentityGeometry MainRenderer::WindowIdentityLayout(const Wi
     const bool has_toggle = toggle.right > toggle.left;
     const bool title_rail = user_sidebar_collapsed_ || SidebarAutoCollapsed(w);
     if (!(has_toggle && title_rail)) {
-        const float left = (12.0f + 24.0f + 4.0f) * scale_;
+        const float left = 12.0f * scale_;
         float limit = brand - 8.0f * scale_;
         if (has_toggle) limit = (std::min)(limit, toggle.left - 4.0f * scale_);
         const float text = MeasureLayoutText(compositor_, compositor_->DwriteFactory(), compositor_->HeaderFormat(),
@@ -2224,11 +2219,7 @@ void MainRenderer::DrawTitleBar(const WindowViewModel& vm, const D2D1_RECT_F& re
     const float h = TitleControlsHeight();
     const float right = rect.right;
 
-    const float brand_width = TitleBrandWidth(vm, right);
-    // Product mark: the packaged app icon; the monogram is the fallback.
-    float x = (brand_width <= 54.0f*scale_ ? 2.0f : 12.0f) * scale_;
-    const float mark = 24.0f * scale_;
-    const float markY = (h - mark) * 0.5f;
+    TitleBrandWidth(vm, right);
     const D2D1_RECT_F toggleRc = SidebarToggleRect(right);
     const bool hasToggle = toggleRc.right > toggleRc.left;
     if (hasToggle) {
@@ -2254,39 +2245,8 @@ void MainRenderer::DrawTitleBar(const WindowViewModel& vm, const D2D1_RECT_F& re
                                 brTextSecondary_.get());
         }
     }
-    if (hasToggle && (user_sidebar_collapsed_ || SidebarAutoCollapsed(right)) && (BrandAligned() || embedded_)) {
-        // Rail: the toggle stands in for the brand mark.
-    } else if (ID2D1Bitmap* logo = LogoBitmap()) {
-        // 1:1 on whole pixels so the pixel-fitted frame stays sharp.
-        const D2D1_SIZE_U ls = logo->GetPixelSize();
-        const float lx = std::round(x + (mark - static_cast<float>(ls.width)) * 0.5f);
-        const float ly = std::round(markY + (mark - static_cast<float>(ls.height)) * 0.5f);
-        dc->DrawBitmap(logo, D2D1::RectF(lx, ly, lx + static_cast<float>(ls.width), ly + static_cast<float>(ls.height)),
-                       1.0f, D2D1_INTERPOLATION_MODE_LINEAR, nullptr, nullptr);
-    } else {
-        MakeBrush(dc, theme.accent, brAccent_);
-        dc->FillEllipse(D2D1::Ellipse(D2D1::Point2F(x + mark * 0.5f, markY + mark * 0.5f),
-                                      mark * 0.5f, mark * 0.5f), brAccent_.get());
-        ComPtr<IDWriteTextFormat> markFmt;
-        typography::CreateTextFormat(compositor_->DwriteFactory(),
-            {typography::FontRole::Display, 11.0f * scale_, DWRITE_FONT_WEIGHT_SEMI_BOLD},
-            &markFmt);
-        if (markFmt.get()) {
-            markFmt->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
-            markFmt->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
-            MakeBrush(dc, theme.accent_text, brAccentText_);
-            DrawTextRect(dc, markFmt.get(), brAccentText_.get(), L"P", x, markY, mark, mark);
-        }
-    }
-    PULSE_SCENE_MARK("scene_title_logo");
-    x += mark + 8.0f * scale_;
-    const float brandRight = (std::min)(brand_width - 12.0f * scale_, toggleRc.left - 4.0f * scale_);
-    const float nameWidth = MeasureLayoutText(compositor_, compositor_->DwriteFactory(),
-        compositor_->HeaderFormat(), L"Pulse");
-    PULSE_SCENE_MARK("scene_title_measure");
     const WindowIdentityGeometry identity = WindowIdentityLayout(vm, right);
     if (identity.hit.right > identity.hit.left && !identity.compact) {
-        // Multi-window M7c: this window's dot and name instead of the product name.
         if (IsHovered(vm, HitTestResult::WindowIdentity)) {
             MakeBrush(dc, theme.fill_hover, brFillHover_);
             const float radius = theme.radius_control * scale_;
@@ -2298,16 +2258,11 @@ void MainRenderer::DrawTitleBar(const WindowViewModel& vm, const D2D1_RECT_F& re
         MakeBrush(dc, theme.text, brText_);
         DrawTextEndEllipsis(compositor_, compositor_->HeaderFormat(), brText_.get(),
                             vm.window_identity_name, text_x, 0.0f, identity.hit.right - 6.0f * scale_ - text_x, h);
-    } else if (title_brand_name_ && x + nameWidth <= brandRight) {
-        MakeBrush(dc, theme.text, brText_);
-        DrawTextRect(dc, compositor_->HeaderFormat(), brText_.get(), L"Pulse",
-            x, 0.0f, nameWidth + 1.0f * scale_, h);
     }
 
     PULSE_SCENE_MARK("scene_title_brand");
     if (identity.compact && identity.hit.right > identity.hit.left) {
-        // M7c on the rail: the window's dot on the corner of the mark (or of
-        // the toggle), ringed in the title bar's color so it stands apart.
+        // Ring the window marker in the title bar's color for contrast.
         MakeBrush(dc, theme.surface_title, brAccent_);
         dc->FillEllipse(D2D1::Ellipse(identity.dot, identity.dot_radius + 1.5f * scale_,
                                       identity.dot_radius + 1.5f * scale_), brAccent_.get());
@@ -2948,7 +2903,7 @@ void MainRenderer::DrawTitleBar(const WindowViewModel& vm, const D2D1_RECT_F& re
         painter_.DrawText(std::to_wstring(tab_first_row_ + 1) + L"/" + std::to_wstring(strip.total_rows - strip.rows + 1),
             pager.label, compositor_->SmallFormat(), theme.text_secondary, fluent::HorizontalAlignment::Center);
     }
-    x = strip.new_x;
+    const float x = strip.new_x;
     // New tab button follows the final rest slot (not the sliding tabs); a
     // scrolling strip pins it to the right edge.
     D2D1_RECT_F newRc = D2D1::RectF(x, strip.new_y, x + 32 * scale_, strip.new_y + tabH);

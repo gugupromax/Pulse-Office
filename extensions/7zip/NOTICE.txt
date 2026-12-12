@@ -1,10 +1,10 @@
 Pulse 7-Zip extension
 =====================
 
-This extension uses 7-Zip 26.00 (7z.dll), Copyright (C) Igor Pavlov.
+This extension uses 7-Zip (7z.dll), Copyright (C) Igor Pavlov.
 7-Zip is licensed under the GNU LGPL with BSD components and the unRAR
 restriction; see License.txt in this package.
-Official source: https://github.com/ip7z/7zip/tree/26.00
+Official source by DLL release version: https://github.com/ip7z/7zip/tags
 Downloads and corresponding source: https://www.7-zip.org/download.html
 
 The unRAR code in 7z.dll may be used only to extract RAR archives; it must not

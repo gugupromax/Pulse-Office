@@ -1,3 +1,4 @@
+// Modified from Pulse v1.0.62 for file context actions and explicit preview. See NOTICE.
 #include "../ui/settings_page_ids.h"
 #include "extensions/native/command_contributions.h"
 #include "shell_cache_readers.h"
@@ -21,6 +22,7 @@
 #include "tag_query.h"
 #include "folder_alias.h"
 #include "zip_compress_ui.h"
+#include "office_archive.h"
 #include "keymap.h"
 #include "../ui/ui_motion.h"
 #include "../ui/ui_renderer.h"
@@ -65,6 +67,9 @@
 #include "extension_columns_ui.h"
 #include "session.h"
 #include "context_menu.h"
+#include "office_file_panel.h"
+#include "office_image_convert.h"
+#include "office_text_convert_ui.h"
 #include "actions/action_registry.h"
 #include "ai_assistant.h"
 #include "ai_assistant_chat.h"
@@ -98,6 +103,7 @@
 #include "../fs/bitlocker_volume.h"
 #include "app_navigation.h"
 #include "extension_store_ui.h"
+#include "extensions/runtime.h"
 #include "app_network_locations.h"
 #include "app_network_page.h"
 #include "app_messages.h"
@@ -1724,7 +1730,9 @@ void DispatchMenuCommand(AppState& s, int cmd) {
         return;
     }
     const bool needs_files=cmd==app::CmdProperties || cmd==app::CmdOpenPath || cmd==app::CmdOpenInNewTab || cmd==app::CmdOpenNativeExplorer || cmd==app::CmdRename ||
-        cmd==app::CmdGroupIntoFolder || cmd==app::CmdDissolveFolder || cmd==app::CmdSetAlias;
+        cmd==app::CmdGroupIntoFolder || cmd==app::CmdDissolveFolder || cmd==app::CmdSetAlias ||
+        cmd==app::CmdOfficeEdit || cmd==app::CmdOfficeOcr || cmd==app::CmdOfficeImageConvert || cmd==app::CmdOfficeTextConvert || cmd==app::CmdOfficeDocumentConvert || cmd==app::CmdOfficeExtract || cmd==app::CmdBrowseSevenZip ||
+        cmd==app::CmdCompressZip;
     if(needs_files && DeferContentSelection(s,[cmd](AppState& v){DispatchMenuCommand(v,cmd);})) return;
     if (cmd >= app::CmdViewBase && cmd < app::CmdViewBase + 8) {
         ChooseViewMode(s, ui::ViewModeFromIndex(cmd - app::CmdViewBase));
@@ -1738,6 +1746,14 @@ void DispatchMenuCommand(AppState& s, int cmd) {
     case app::CmdCompressZip:
         CompressSelection(s);
         break;
+    case app::CmdOfficeEdit: OpenOfficeFile(s, OfficeFileAction::Edit); break;
+    case app::CmdOfficeOcr: OpenOfficeFile(s, OfficeFileAction::Ocr); break;
+    case app::CmdOfficeImageConvert: OpenImageConversion(s); break;
+    case app::CmdOfficeTextConvert: OpenTextConversion(s); break;
+    case app::CmdOfficeDocumentConvert: OpenDocumentConversion(s); break;
+    case app::CmdOfficeExtract: OpenOfficeArchive(s); break;
+    case app::CmdBrowseSevenZip: OpenOfficeArchive(s, true); break;
+    case app::CmdWorkbenchGlobalSearch: ShowGlobalSearchWithQuery(s, {}); break;
     case app::CmdToggleFolderSizes:
         s.appPrefs.folder_size_auto = !s.appPrefs.folder_size_auto;
         if (!s.isolatedTest) s.appPrefs.Save();
@@ -2451,7 +2467,39 @@ std::vector<ui::FluentMenuItem> BuildFinderItemMenu(
         compare.glyph = ui::command_icons::kGlyphCompare;
         items.insert(items.begin() + 1, std::move(compare));
     }
-    if (tab) AdaptItemMenu(s, items, app::ComputeSelectionCaps(*tab, &s.places));
+    if (tab) {
+        const auto caps = app::ComputeSelectionCaps(*tab, &s.places);
+        AdaptItemMenu(s, items, caps);
+        if (caps.kind == app::SelectionKind::Files) {
+            std::vector<ui::FluentMenuItem> office;
+            if (CanOpenOfficeFile(s, OfficeFileAction::Edit))
+                office.push_back(VerbRow(app::CmdOfficeEdit, l10n::Get(l10n::StringId::OfficeEditFile), L"\xE70F"));
+            if (CanOpenOfficeFile(s, OfficeFileAction::Ocr))
+                office.push_back(VerbRow(app::CmdOfficeOcr, l10n::Get(l10n::StringId::OfficeRecognizeText), L"\xE8A5"));
+            if (CanConvertImages(s))
+                office.push_back(VerbRow(app::CmdOfficeImageConvert, l10n::Get(l10n::StringId::OfficeImageConvert), L"\xE91B"));
+            if (CanConvertTextFiles(s))
+                office.push_back(VerbRow(app::CmdOfficeTextConvert, l10n::Get(l10n::StringId::OfficeTextConvert), L"\xE8A5"));
+            if (CanConvertDocuments(s))
+                office.push_back(VerbRow(app::CmdOfficeDocumentConvert, l10n::Get(l10n::StringId::OfficeDocumentConvert), L"\xEA90"));
+            if (CanExtractOfficeArchive(s)) {
+                office.push_back(VerbRow(app::CmdOfficeExtract, l10n::Get(l10n::StringId::WorkbenchSevenZipExtract), L"\xE8B7"));
+                office.push_back(VerbRow(app::CmdBrowseSevenZip, l10n::Get(l10n::StringId::WorkbenchSevenZipOpen), L"\xE838"));
+            }
+            if (CanCompressSelection(s))
+                office.push_back(VerbRow(app::CmdCompressZip, l10n::Get(l10n::StringId::WorkbenchSevenZipCreate), L"\xF012"));
+            if (!office.empty()) {
+                const auto open = std::find_if(items.begin(), items.end(),
+                    [](const ui::FluentMenuItem& item) { return item.command == app::CmdOpen; });
+                if (open != items.end()) {
+                    office.back().separator_after = open->separator_after;
+                    open->separator_after = false;
+                }
+                items.insert(open == items.end() ? items.begin() : std::next(open),
+                    std::make_move_iterator(office.begin()), std::make_move_iterator(office.end()));
+            }
+        }
+    }
     if (tab) AppendCloudPinCommands(*tab, items);
     return items;
 }
@@ -6489,7 +6537,10 @@ void ToggleQuickPreview(AppState& s) {
     }
     if(DeferContentSelection(s,[](AppState& v){ToggleQuickPreview(v);},true)) return;
     ui::QuickPreviewItem item;
-    if (SelectedQuickPreviewItem(s, item)) OpenQuickPreview(s, item, true);
+    if (SelectedQuickPreviewItem(s, item)) {
+        HideHoverPreview(s);
+        OpenQuickPreview(s, item, true);
+    }
 }
 
 void OpenQuickPreview(AppState& s, const ui::QuickPreviewItem& item, bool activate) {
@@ -6560,6 +6611,11 @@ void NavigateQuickPreview(AppState& s, int direction, int target_view) {
 }
 
 void SyncDetailsPreview(AppState& s) {
+    if (SyncOfficeFilePanel(s)) {
+        s.detailsPreview.Close();
+        s.detailsPreview.SetEmbeddedOcclusion({});
+        return;
+    }
     auto* tab = ActiveTab(s);
     const auto bounds = s.renderer.DetailsPreviewBounds();
     ui::QuickPreviewItem item;

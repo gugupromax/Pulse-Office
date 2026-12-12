@@ -1,3 +1,4 @@
+// Modified from Pulse v1.0.62 for the file manager's title-bar layout. See NOTICE.
 #include <future>
 #include <map>
 // ui_renderer.h — Full-window Fluent renderer (title bar, toolbar, sidebar, pane, tray).
@@ -1331,7 +1332,6 @@ private:
     float search_min_dip_ = 0.0f;
     bool navigation_can_forward_ = false;
     mutable float title_brand_width_ = 0.0f;
-    mutable bool title_brand_name_ = true;
     bool search_hidden_ = false;
     int toolbar_group_ = -1;
     bool toolbar_show_sort_ = true;

@@ -100,6 +100,14 @@ inline constexpr ActionEntry kActions[] = {
     {"app.settings_page", ActionRisk::View},
     {"app.shortcut_help", ActionRisk::View},
     {"app.exit", ActionRisk::UserOnly},    // the palette only: the assistant never quits Pulse
+    {"system.context", ActionRisk::UserOnly},
+    {"system.startup", ActionRisk::UserOnly},
+    {"system.default_apps", ActionRisk::UserOnly},
+    {"system.memory", ActionRisk::UserOnly},
+    {"system.cleanup", ActionRisk::UserOnly},
+    {"system.update", ActionRisk::UserOnly},
+    {"system.firewall", ActionRisk::UserOnly},
+    {"system.popup", ActionRisk::UserOnly},
     // 视图
     {"view.mode", ActionRisk::View},
     {"view.icon_size", ActionRisk::View},

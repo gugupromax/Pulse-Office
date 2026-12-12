@@ -13,6 +13,7 @@
 #include <condition_variable>
 #include <functional>
 #include <mutex>
+#include <optional>
 #include <deque>
 #include <string>
 #include <thread>
@@ -53,6 +54,7 @@ struct WorkItem {
     std::shared_ptr<RawListingBatch> raw_listing;
     // Classified before taking the queue lock; mapped/cloud drives share UNC quotas.
     bool network_job = false;
+    bool read_net_cache = false;
     using AuthorizedListing = std::function<HRESULT(std::vector<fs::DirEntry>&, const std::function<bool()>&)>;
     AuthorizedListing authorized_listing;
 };
@@ -73,6 +75,7 @@ struct WorkResult {
     double sort_ms = 0.0;
     uint64_t listed_at = 0;  // fs::WatchClock when a folder listing began
     fs::RecycleBinInfo recycle_info;
+    std::optional<uint64_t> net_cache_unix;
 };
 
 using ResultCallback = std::function<void(WorkResult)>;
@@ -92,7 +95,7 @@ public:
                      int group_by = 0,
                      std::shared_ptr<const FolderSizeLookup> folder_sizes = nullptr,
                      FolderSortMode folders = DefaultFolderSortMode(),
-                     WorkItem::AuthorizedListing authorized_listing = {});
+                     WorkItem::AuthorizedListing authorized_listing = {}, bool read_net_cache = false);
 
     // Independent consumer request; cancel an obsolete request by generation.
     uint64_t LoadPaths(const std::wstring& view_path, std::vector<std::wstring> paths,

@@ -461,6 +461,31 @@ public:
 
 std::mutex g_warm_lock;
 std::unique_ptr<WorkerSession> g_warm_preview_worker;
+PTP_TIMER g_idle_timer = nullptr;
+constexpr DWORD kPreviewIdleMs = 3000;
+ULONGLONG g_idle_deadline = 0;
+
+void ArmIdleTimer(ULONGLONG delay_ms) noexcept {
+    LARGE_INTEGER due{};
+    due.QuadPart = -static_cast<LONGLONG>(delay_ms) * 10000;
+    FILETIME timeout{due.LowPart, static_cast<DWORD>(due.HighPart)};
+    SetThreadpoolTimer(g_idle_timer, &timeout, 0, 0);
+}
+
+void CALLBACK RetireIdlePreview(PTP_CALLBACK_INSTANCE, void*, PTP_TIMER timer) noexcept {
+    std::unique_ptr<WorkerSession> retired;
+    {
+        std::lock_guard guard(g_warm_lock);
+        if (timer != g_idle_timer || !g_warm_preview_worker) return;
+        const auto now = GetTickCount64();
+        if (now < g_idle_deadline) {
+            ArmIdleTimer(g_idle_deadline - now);
+            return;
+        }
+        retired = std::move(g_warm_preview_worker);
+    }
+    if (retired) retired->ShutdownCleanly();
+}
 
 std::unique_ptr<WorkerSession> AcquirePreviewSession(const worker_client::WorkerLimits& limits, std::string& error,
                                                      bool* out_reused = nullptr) {
@@ -498,8 +523,11 @@ void ReleasePreviewSession(std::unique_ptr<WorkerSession> session) noexcept {
     std::unique_ptr<WorkerSession> displaced;
     {
         std::lock_guard guard(g_warm_lock);
-        if (!g_warm_preview_worker) {
+        if (!g_idle_timer) g_idle_timer = CreateThreadpoolTimer(RetireIdlePreview, nullptr, nullptr);
+        if (g_idle_timer && !g_warm_preview_worker) {
             g_warm_preview_worker = std::move(session);
+            g_idle_deadline = GetTickCount64() + kPreviewIdleMs;
+            ArmIdleTimer(kPreviewIdleMs);
         } else {
             displaced = std::move(session);
         }
@@ -638,9 +666,17 @@ namespace engine {
 
 void ShutdownWorkers() noexcept {
     std::unique_ptr<WorkerSession> warm;
+    PTP_TIMER timer = nullptr;
     {
         std::lock_guard guard(g_warm_lock);
         warm = std::move(g_warm_preview_worker);
+        timer = g_idle_timer;
+        g_idle_timer = nullptr;
+        if (timer) SetThreadpoolTimer(timer, nullptr, 0, 0);
+    }
+    if (timer) {
+        WaitForThreadpoolTimerCallbacks(timer, TRUE);
+        CloseThreadpoolTimer(timer);
     }
     if (warm) warm->ShutdownCleanly();
 }

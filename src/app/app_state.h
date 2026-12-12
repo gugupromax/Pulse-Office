@@ -1,3 +1,4 @@
+// Modified from Pulse v1.0.62 for file context actions and explicit preview. See NOTICE.
 #include "pane_close.h"
 // app_state.h — Window process state, shot request, and WM_APP message ids.
 #pragma once
@@ -1060,7 +1061,7 @@ struct AppState : AppCoreOwner {
     bool detailsPreviewOnly = false;
     // Preview generation on/off: off skips the preview child process entirely,
     // so no decode work happens for the selection at all.
-    bool detailsPreviewEnabled = true;
+    bool detailsPreviewEnabled = false;
     float detailsPreviewExpansion = 0.0f;
     float detailsPreviewExpansionFrom = 0.0f;
     ULONGLONG detailsPreviewFoldStart = 0;

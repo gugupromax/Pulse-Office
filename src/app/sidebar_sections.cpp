@@ -10,6 +10,7 @@
 #include "tag_manager.h"
 #include "tag_library.h"
 #include "favorites_bar.h"
+#include "office_todo.h"
 #include "../common/localization.h"
 #include "../ui/fluent_menu.h"
 
@@ -35,6 +36,7 @@ constexpr int kTagModeBase = 32270; // + TagSidebarMode
 constexpr int kCollapseSection = 32300;
 constexpr int kExpandSection = 32301;
 constexpr int kHideSection = 32302;
+constexpr int kNewTodo = 32303;
 
 constexpr int kSectionCount = app::kSidebarSectionCount;
 
@@ -57,6 +59,10 @@ std::wstring SectionTitle(int section) {
         return l10n::Get(I::SidebarCloudDrives);
     if (section == static_cast<int>(app::SidebarSectionId::Starred))
         return l10n::Get(I::StarredItems);
+    if (section == static_cast<int>(app::SidebarSectionId::Todo))
+        return l10n::Get(I::TodoSidebarTitle);
+    if (section == static_cast<int>(app::SidebarSectionId::SystemTools))
+        return l10n::Get(I::OfficeSystemTools);
     if (section < 0 || section >= static_cast<int>(std::size(kSectionTitles))) return {};
     return l10n::Get(kSectionTitles[section]);
 }
@@ -137,6 +143,14 @@ void ShowSidebarSectionMenu(AppState& s, int section, POINT screen_pt) {
     if (section < 0 || section >= kSectionCount) return;
     if (!EnsureMenu(s)) return;
     std::vector<ui::FluentMenuItem> items;
+    if (section == static_cast<int>(app::SidebarSectionId::Todo)) {
+        ui::FluentMenuItem add;
+        add.command = kNewTodo;
+        add.text = l10n::Get(I::TodoAdd);
+        add.glyph = L"\xE710";
+        add.separator_after = true;
+        items.push_back(std::move(add));
+    }
     if (IsQuickAccessSection(section)) {
         ui::FluentMenuItem edit;
         edit.command = kEditQuickAccess;
@@ -231,6 +245,10 @@ void ShowSidebarSectionMenu(AppState& s, int section, POINT screen_pt) {
     }
 
     const int command = s.menu->TrackPopup(screen_pt, std::move(items));
+    if (command == kNewTodo) {
+        office::AddTodo(s);
+        return;
+    }
     if (command == kEditQuickAccess) {
         ShowQuickAccessEditor(s, screen_pt);
         return;

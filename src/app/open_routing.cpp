@@ -1,3 +1,5 @@
+#include "workbench_tools.h"
+#include "../common/localization.h"
 // open_routing.cpp - Folders from outside Pulse, plan §6 (see open_routing.h).
 #include "open_routing.h"
 
@@ -170,11 +172,8 @@ ExternalOpenResult OpenExternalFolder(AppState& mru, const std::wstring& intent,
         if (!file || result.status != ExternalOpenStatus::Dispatched || !result.target) return result;
         AppState& target = *result.target;
         if (archive->extract) {
-            if (!extensions::native::HandleArchiveOpenFallback(target, archive->path)) {
-                // The 7-Zip extension is gone or turned off: give the archive types back, then open it as Windows would.
-                takeover::RemoveAll();
-                target.ops.OpenWith(archive->path, false);
-            }
+            const DWORD error = workbench::Extract(archive->path);
+            if (error) target.notification_toast.ShowError(target.hwnd, L"7-Zip", l10n::Get(l10n::StringId::WorkbenchSevenZip));
         } else {
             PreviewArchiveWhenSelected(target, archive->path);
         }

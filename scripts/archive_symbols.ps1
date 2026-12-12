@@ -1,6 +1,7 @@
 param(
     [string]$BuildDir = "build",
-    [string]$OutputRoot = "dist\symbols"
+    [string]$OutputRoot = "dist\symbols",
+    [switch]$Workbench
 )
 
 $ErrorActionPreference = "Stop"
@@ -17,7 +18,8 @@ New-Item -ItemType Directory -Path $destination -Force | Out-Null
 
 . "$PSScriptRoot/release_payload.ps1"
 $artifacts = @()
-foreach ($executable in $PulseSignedExecutables) {
+$executables = if ($Workbench) { $PulseWorkbenchExecutables } else { $PulseSignedExecutables }
+foreach ($executable in $executables) {
     $pdb = [IO.Path]::ChangeExtension($executable, '.pdb')
     & python "$PSScriptRoot/verify_symbol_identity.py" (Join-Path $buildPath $executable) (Join-Path $buildPath $pdb)
     if ($LASTEXITCODE -ne 0) { throw "Missing or mismatched symbols for $executable; build_release.bat /symbols is required" }

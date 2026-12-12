@@ -3,6 +3,7 @@
 #include <cstdio>
 static HANDLE blocked, release_io, delivered;
 static std::atomic<int> block_count{0}, callbacks{0};
+static std::atomic<DWORD> cache_reader_thread{0};
 namespace pulse::fs {
 // This fixture exercises filesystem scheduling only, without phone/Shell services.
 bool IsDevicePath(const std::wstring& path) { return path.starts_with(L"pulse:device:"); }
@@ -23,6 +24,11 @@ void EnumerateRecycleBin(std::vector<DirEntry>&, RecycleBinInfo*) {}
 bool QueryDirectoryIdentity(const std::wstring&, DirectoryIdentity&) { return true; }
 NetSnapshotWrite BeginNetSnapshotWrite(const std::wstring&) { return {}; }
 bool SaveNetSnapshot(const NetSnapshotWrite&, const SnapshotPtr&) { return true; }
+SnapshotPtr LoadNetSnapshot(const std::wstring&, uint64_t* unix_sec) {
+    *unix_sec = 0;
+    cache_reader_thread = GetCurrentThreadId();
+    return std::make_shared<std::vector<DirEntry>>();
+}
 }
 namespace pulse::app {
 void RefreshDriveEjectable(const std::wstring&, uint8_t) {}
@@ -161,6 +167,28 @@ int main() {
         CloseHandle(gate);
     }
     Check(app::raw_listing_batches_created == 2, "shared batch allocated only when second compatible presentation queues");
+    {
+        ResetEvent(blocked); ResetEvent(release_io); ResetEvent(delivered);
+        std::atomic<uint64_t> cached_generation{0};
+        std::atomic<unsigned> live_count{0};
+        app::WorkerPool worker;
+        worker.Start([&](app::WorkResult result) {
+            if (result.net_cache_unix.has_value() && result.snapshot) cached_generation = result.generation;
+            else ++live_count;
+            SetEvent(delivered);
+        });
+        const auto generation = worker.Refresh(L"\\\\server\\blocked", ui::SortColumn::Name, ui::SortDirection::Asc,
+            0, {}, app::FolderSortMode::FoldersFirst, {}, true);
+        Check(WaitForSingleObject(delivered, 2000) == WAIT_OBJECT_0 && cached_generation == generation &&
+              cache_reader_thread && cache_reader_thread != GetCurrentThreadId(), "UNC disk snapshot is read by a worker and published with its generation");
+        Check(WaitForSingleObject(blocked, 2000) == WAIT_OBJECT_0 && live_count == 0,
+              "cached snapshot is delivered while live UNC listing is blocked");
+        ResetEvent(delivered);
+        SetEvent(release_io);
+        Check(WaitForSingleObject(delivered, 2000) == WAIT_OBJECT_0 && live_count == 1,
+              "live listing follows the provisional cache result");
+        worker.Stop();
+    }
     CloseHandle(blocked); CloseHandle(release_io); CloseHandle(delivered);
     return failures ? 1 : 0;
 }

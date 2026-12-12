@@ -143,10 +143,6 @@ SettingsLayout MakeSettingsLayout(const WindowViewModel& vm, const D2D1_RECT_F& 
                 l.global_search_gap[i] = D2D1::RectF(cl + i*w, y + (h - 44)*scale, cl + (i + 1)*w, y + (h - 12)*scale);
             y += h*scale;
         }
-        l.global_search_apps_row = D2D1::RectF(card_left, y, card_right, y + 68*scale);
-        y += 68*scale;
-        l.global_search_apps_first_row = D2D1::RectF(card_left, y, card_right, y + 68*scale);
-        y += 68*scale;
         l.search_pinyin_row = D2D1::RectF(card_left, y, card_right, y + 68*scale);
         y += 68*scale;
         l.jump_history_row = D2D1::RectF(card_left, y, card_right, y + 68*scale);
@@ -160,129 +156,8 @@ SettingsLayout MakeSettingsLayout(const WindowViewModel& vm, const D2D1_RECT_F& 
         y += 68*scale;
         l.filename_status = D2D1::RectF(card_left, y, card_right, y + 72*scale);
         y += 72*scale;
-        l.disclosure[1] = D2D1::RectF(card_left, y, card_right, y + 64*scale);
-        y += 64*scale;
         l.group[0] = D2D1::RectF(card_left, l.global_search_row.top, card_right, y);
         y += 10*scale;
-        if (vm.settings_expanded & 2u) {
-        l.index_info = D2D1::RectF(card_left, y, card_right, y + 58.0f * scale);
-        y += 70.0f * scale;
-        l.index_status = D2D1::RectF(card_left, y, card_right, y + 82.0f * scale);
-        y += 94.0f * scale;
-        const std::wstring index_actions[] = {
-            pulse::l10n::Get(pulse::l10n::StringId::Rebuild),
-            pulse::l10n::Get(pulse::l10n::StringId::OpenLocation),
-            pulse::l10n::Get(vm.settings_index_service
-                ? pulse::l10n::StringId::ChangeLocation
-                : pulse::l10n::StringId::InstallService),
-        };
-        const bool compact_actions = card_right - card_left < 650.0f * scale;
-        const float path_h = compact_actions ? 116.0f * scale : 64.0f * scale;
-        l.index_path = D2D1::RectF(card_left, y, card_right, y + path_h);
-        if (compact_actions) {
-            const float gap = 8.0f * scale;
-            const float available = card_right - card_left - 32.0f * scale - gap * 2.0f;
-            const float width = available / 3.0f;
-            for (int i = 0; i < 3; ++i) {
-                const float left = card_left + 16.0f * scale + i * (width + gap);
-                l.index_action[i] = D2D1::RectF(left, y + 68.0f * scale,
-                                                left + width, y + 100.0f * scale);
-            }
-        } else {
-            float cursor = card_right - 12.0f * scale;
-            for (int i = 0; i < 3; ++i) {
-                const float width = label_btn_w(index_actions[i]);
-                l.index_action[i] = D2D1::RectF(cursor - width, y + 16.0f * scale,
-                                                cursor, y + 48.0f * scale);
-                cursor -= width + 8.0f * scale;
-            }
-        }
-        y += path_h + 44.0f * scale;
-        l.index_volume_rows.reserve(vm.settings_index_volumes.size());
-        for (size_t i = 0; i < vm.settings_index_volumes.size(); ++i) {
-            l.index_volume_rows.push_back(D2D1::RectF(card_left, y, card_right,
-                                                       y + 58.0f * scale));
-            y += 58.0f * scale;
-        }
-        y += 44.0f * scale;
-        const float section_btn_h = 32.0f * scale;
-        const float add_folder_w = label_btn_w(
-            pulse::l10n::Get(pulse::l10n::StringId::AddFolder));
-        l.index_exclude_action = D2D1::RectF(card_right - add_folder_w, y - 36.0f * scale,
-                                             card_right, y - 36.0f * scale + section_btn_h);
-        const float remove_w = label_btn_w(pulse::l10n::Get(pulse::l10n::StringId::Remove));
-        const float system_top = y;
-        if (vm.settings_index_system_known) {
-            l.index_system_row = D2D1::RectF(card_left, y, card_right, y + 64.0f * scale);
-            y += 60.0f * scale;
-            const float chips_left = card_left + 48.0f * scale;
-            const float chips_right = card_right - 16.0f * scale;
-            float x = chips_left, chip_y = y;
-            auto place = [&](float w, float h) {
-                w = (std::min)(w, chips_right - chips_left);
-                if (x > chips_left && x + w > chips_right) { x = chips_left; chip_y += 28.0f * scale; }
-                const D2D1_RECT_F r = D2D1::RectF(x, chip_y + (22.0f * scale - h) * 0.5f,
-                                                  x + w, chip_y + (22.0f * scale + h) * 0.5f);
-                x += w + 6.0f * scale;
-                return r;
-            };
-            for (int g = 0; g < kSystemGroupRows; ++g) {
-                if (!SystemGroupChipVisible(vm, g)) continue;
-                l.index_system_chip[g] = place(painter
-                    ? painter->MeasureBadgeWidth(pulse::l10n::Get(SystemGroupLabel(g))) : 120.0f * scale,
-                    22.0f * scale);
-            }
-            const float more_w = (painter ? painter->MeasureBadgeWidth(
-                pulse::l10n::Get(pulse::l10n::StringId::SettingsSystemCustomize)) : 60.0f * scale) + 16.0f * scale;
-            l.index_system_more = place(more_w, 28.0f * scale);
-            y = chip_y + 22.0f * scale + 14.0f * scale;
-            if (vm.settings_index_system_expanded) {
-                for (int g = 0; g < kSystemGroupRows; ++g) {
-                    l.index_system_group[g] = D2D1::RectF(card_left + 36.0f * scale, y,
-                                                          card_right - 12.0f * scale, y + 52.0f * scale);
-                    y += 52.0f * scale;
-                }
-                y += 8.0f * scale;
-            }
-        }
-        l.index_exclude_rows.reserve(vm.settings_index_excluded_paths.size());
-        l.index_exclude_remove.reserve(vm.settings_index_excluded_paths.size());
-        for (size_t i = 0; i < vm.settings_index_excluded_paths.size(); ++i) {
-            const D2D1_RECT_F row = D2D1::RectF(card_left, y, card_right, y + 56.0f * scale);
-            l.index_exclude_rows.push_back(row);
-            l.index_exclude_remove.push_back(D2D1::RectF(
-                row.right - 12.0f * scale - remove_w, row.top + 12.0f * scale,
-                row.right - 12.0f * scale, row.top + 44.0f * scale));
-            y += 56.0f * scale;
-        }
-        if (vm.settings_index_system_known) {
-            l.index_system_card = D2D1::RectF(card_left, system_top, card_right, y + 4.0f * scale);
-            y += 4.0f * scale;
-        } else if (vm.settings_index_excluded_paths.empty()) {
-            const float empty_h = 168.0f * scale;
-            l.index_exclude_empty = D2D1::RectF(card_left, y, card_right, y + empty_h);
-            y += empty_h;
-        }
-        y += 44.0f * scale;
-        const float rescan_w = label_btn_w(pulse::l10n::Get(pulse::l10n::StringId::Rescan));
-        l.network_action[0] = D2D1::RectF(card_right - add_folder_w, y - 36.0f * scale,
-                                          card_right, y - 36.0f * scale + section_btn_h);
-        l.network_action[1] = D2D1::RectF(
-            l.network_action[0].left - 8.0f * scale - rescan_w, y - 36.0f * scale,
-            l.network_action[0].left - 8.0f * scale, y - 36.0f * scale + section_btn_h);
-        l.network_rows.reserve(vm.settings_network_roots.size());
-        l.network_remove.reserve(vm.settings_network_roots.size());
-        for (size_t i = 0; i < vm.settings_network_roots.size(); ++i) {
-            const D2D1_RECT_F row = D2D1::RectF(card_left, y, card_right, y + 64.0f * scale);
-            l.network_rows.push_back(row);
-            l.network_remove.push_back(D2D1::RectF(
-                row.right - 12.0f * scale - remove_w, row.top + 16.0f * scale,
-                row.right - 12.0f * scale, row.top + 48.0f * scale));
-            y += 64.0f * scale;
-        }
-        if (vm.settings_network_roots.empty()) y += 44.0f * scale;
-        y += 24.0f * scale;
-        }
         y = LayoutSettingsContent(l, vm, scale, y, painter);
         }
     } else if (vm.settings_page == 2) {

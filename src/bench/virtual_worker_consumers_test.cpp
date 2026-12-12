@@ -41,6 +41,7 @@ void EnumerateDirectory(const std::wstring&, std::vector<DirEntry>&, const std::
 void EnumerateRecycleBin(std::vector<DirEntry>&, RecycleBinInfo*) {}
 bool QueryDirectoryIdentity(const std::wstring&, DirectoryIdentity&) { return true; }
 NetSnapshotWrite BeginNetSnapshotWrite(const std::wstring&) { return {}; }
+SnapshotPtr LoadNetSnapshot(const std::wstring&, uint64_t*) { return {}; }
 bool SaveNetSnapshot(const NetSnapshotWrite&, const SnapshotPtr&) { return true; }
 }
 namespace pulse::app {
@@ -55,6 +56,7 @@ std::wstring FindGitRoot(const std::wstring&) { return {}; }
 void ResolveLinksInPlace(const std::wstring&, std::vector<fs::DirEntry>&, const std::function<bool()>&) {}
 }
 namespace pulse::diagnostics::runtime {
+bool Enabled() noexcept { return false; }
 void Event(const char*, std::initializer_list<Field>, Level) noexcept {}
 }
 namespace {

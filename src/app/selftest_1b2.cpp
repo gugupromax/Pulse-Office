@@ -7159,6 +7159,8 @@ void TestQuickAccess() {
             static_cast<int>(SidebarSectionId::Cloud),
             static_cast<int>(SidebarSectionId::Workspaces),
             static_cast<int>(SidebarSectionId::Starred),
+            static_cast<int>(SidebarSectionId::Todo),
+            static_cast<int>(SidebarSectionId::SystemTools),
             static_cast<int>(SidebarSectionId::QuickAccess),
             static_cast<int>(SidebarSectionId::SavedSearches),
             static_cast<int>(SidebarSectionId::Tags),

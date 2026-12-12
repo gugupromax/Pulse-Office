@@ -171,14 +171,15 @@ void WarmupUnc(AppState& s, const std::wstring& path) {
     // (#360); a WSL folder is listed only when a tab opens it.
     if (!fs::IsUncPath(path) || fs::IsWslPath(path)) return;
     RequestUncProbe(s, path);
+    const auto normalized = fs::NormalizePath(path);
+    bool pending = false;
+    app::ForEachWindowSharingCore(s, [&](AppState& window) {
+        pending = pending || PathHasPendingRefresh(window, normalized);
+    });
+    if (pending) return;
     uint64_t gen = 0;
-    if (s.store.GetOrStart(path, gen)) return;
-    if (!s.store.Peek(path)) {
-        uint64_t ts = 0;
-        if (auto disk = fs::LoadNetSnapshot(path, &ts))
-            s.store.Update(path, gen, disk);
-    }
-    s.worker.Refresh(path, ui::SortColumn::Name, ui::SortDirection::Asc);
+    if (!s.store.GetOrStart(normalized, gen))
+        s.worker.Refresh(normalized, ui::SortColumn::Name, ui::SortDirection::Asc);
 }
 
 std::wstring PinCandidate(AppState& s) {
@@ -491,7 +492,7 @@ void DispatchIndexSearch(AppState& s, const index::Query& query, uint32_t id) {
     pending.network_snapshot = app::UsesNetworkSnapshot(s.networkIndex.Roots(), query, live_walk);
     pending.network_expected = live_walk || !s.networkIndex.Roots().empty();
     pending.network_ready = !pending.network_expected;
-    if (live_kind == app::LiveFolderSearchKind::Local) pending.local_ready = true;
+    pending.local_ready = true;  // Filename search is supplied by the live folder walk.
     if (live_walk) pending.live_network_root = query.path_prefix;
     if (!s.appPrefs.search_pinyin) pending.query.needle = L"nopinyin: " + pending.query.needle;
     s.pendingIndexSearches.emplace(id, std::move(pending));
@@ -502,9 +503,6 @@ void DispatchIndexSearch(AppState& s, const index::Query& query, uint32_t id) {
         recycle_only.network_ready = true;
         recycle_only.network_expected = false;
         return;
-    }
-    if (live_kind != app::LiveFolderSearchKind::Local) {
-        s.index.SearchAsync(provider_query, id);
     }
     if (live_walk) StartLiveNetworkSearch(s, provider_query, id);
     else {
@@ -1563,6 +1561,14 @@ static bool NormalizeNavigationTarget(AppState& s, app::Tab& tab,
     return false;
 }
 
+static void ShowCachedNetworkListing(app::Tab& tab, uint64_t unix_sec) {
+    tab.net_readonly = true;
+    tab.cache_unix = unix_sec;
+    tab.banner_title = l10n::Get(l10n::StringId::Cache);
+    tab.banner_message = unix_sec ? fs::FormatCacheAge(unix_sec) + L" · " +
+        l10n::Get(l10n::StringId::Refreshing) : l10n::Get(l10n::StringId::Refreshing);
+}
+
 void StartLoadingPath(AppState& s, app::Tab& tab, const std::wstring& path, PathLoadReason reason) {
     pulse::app::startup_trace::Mark("listing_requested");
     std::wstring normalized;
@@ -1689,6 +1695,7 @@ void StartLoadingPath(AppState& s, app::Tab& tab, const std::wstring& path, Path
 
     uint64_t shared_generation = 0;
     fs::SnapshotPtr shared_snapshot;
+    std::optional<uint64_t> shared_cache_unix;
     app::ForEachWindowSharingCore(s, [&](AppState& window) {
         ForEachPane(window, [&](app::Pane& pane) {
             if (shared_generation != 0) return;
@@ -1703,6 +1710,7 @@ void StartLoadingPath(AppState& s, app::Tab& tab, const std::wstring& path, Path
             }
             shared_generation = other->pending_generation;
             shared_snapshot = other->snapshot;
+            if (shared_snapshot && other->net_readonly) shared_cache_unix = other->cache_unix;
         });
     });
 
@@ -1715,23 +1723,12 @@ void StartLoadingPath(AppState& s, app::Tab& tab, const std::wstring& path, Path
         (void)gen;
         if (!snap) snap = s.store.Peek(normalized);
     }
-    uint64_t disk_ts = 0;
-    const bool from_net = !snap && fs::IsUncPath(normalized);
-    if (from_net)
-        snap = fs::LoadNetSnapshot(normalized, &disk_ts);
-
+    const bool read_net_cache = !snap && fs::IsUncPath(normalized);
     if (snap) {
         tab.SetSnapshot(snap);
         tab.loading = false;
         if (tab.snapshot && tab.EntryCount() != 0) tab.FocusFirstEntry();
-        if (from_net) {
-            tab.cache_unix = disk_ts;
-            tab.banner_title = l10n::Get(l10n::StringId::Cache);
-            tab.banner_message = disk_ts
-                ? fs::FormatCacheAge(disk_ts) + L" · " +
-                    l10n::Get(l10n::StringId::Refreshing)
-                : l10n::Get(l10n::StringId::Refreshing);
-        }
+        if (shared_cache_unix) ShowCachedNetworkListing(tab, *shared_cache_unix);
     }
     // Watch first: the listing waits for the watch to arm, so the watch's
     // first report needs no second listing.
@@ -1739,7 +1736,7 @@ void StartLoadingPath(AppState& s, app::Tab& tab, const std::wstring& path, Path
     tab.pending_generation = shared_generation != 0
         ? shared_generation
         : s.worker.Refresh(normalized, tab.sort_column, tab.sort_direction, tab.EffectiveGroup(),
-                           SortFolderSizes(s, tab, normalized), tab.EffectiveFolderSort());
+                           SortFolderSizes(s, tab, normalized), tab.EffectiveFolderSort(), {}, read_net_cache);
     if (fs::IsUncPath(normalized)) RequestUncProbe(s, normalized);
     else if (!normalized.empty() && !fs::IsVirtualPath(normalized) &&
              fs::TryBeginSeekPenaltyProbe(normalized)) {
@@ -2101,6 +2098,21 @@ static bool ApplyWorkerResultToWindow(AppState& s, app::WorkResult& res, bool ag
 }
 
 void ApplyWorkerResult(AppState& s, app::WorkResult& res) {
+    if (res.net_cache_unix) {
+        app::ForEachWindowSharingCore(s, [&](AppState& window) {
+            ForEachPane(window, [&](app::Pane& pane) {
+                app::Tab* tab = pane.ActiveTab();
+                if (!tab || tab->current_path != res.path || tab->pending_generation != res.generation || tab->snapshot)
+                    return;
+                tab->SetSnapshot(res.snapshot);
+                tab->loading = false;
+                if (tab->EntryCount() != 0) tab->FocusFirstEntry();
+                ShowCachedNetworkListing(*tab, *res.net_cache_unix);
+                InvalidateRect(window.hwnd, nullptr, FALSE);
+            });
+        });
+        return;
+    }
     // A listing may be on screen in any window: update the shared data once,
     // then let every window that shares the core pick it up.
     bool has_panes = false;
@@ -2283,7 +2295,7 @@ static void RefreshPathImpl(AppState& s, const std::wstring& path, RefreshReason
             try {
                 tab->pending_generation = s.worker.Refresh(
                     normalized, tab->sort_column, tab->sort_direction, tab->EffectiveGroup(),
-                    SortFolderSizes(window, *tab, normalized), tab->EffectiveFolderSort());
+                    SortFolderSizes(window, *tab, normalized), tab->EffectiveFolderSort(), {}, !tab->snapshot);
             } catch (...) { tab->explorer_handoff.reset(); throw; }
         }
         if (tab->explorer_handoff) {

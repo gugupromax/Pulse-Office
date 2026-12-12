@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Modified from Pulse v1.0.62 to bundle Office resources. See NOTICE.
 """Pack Pulse release files into a self-extracting setup.
 
 Layout of the produced executable:
@@ -44,6 +45,11 @@ TRAILER = struct.Struct("<8sQQ32s")
 # share their common static-CRT and library code (measured: ~1.1 MB saved).
 DEFAULT_LAYOUT = [
     ("{build}/pulse.exe", "pulse.exe"),
+    ("LICENSE", "licenses/Pulse-Office/LICENSE"),
+    ("NOTICE", "licenses/Pulse-Office/NOTICE"),
+    ("{build}/pulse_office_archive.dll", "pulse_office_archive.dll"),
+    ("office/ocr/LICENSE", "licenses/MultiTool-Office/LICENSE"),
+    ("office/ocr/NOTICE", "licenses/MultiTool-Office/NOTICE"),
     ("{build}/Pulse.AI.exe", "Pulse.AI.exe"),
     ("{build}/Pulse.Content.exe", "Pulse.Content.exe"),
     ("{build}/Pulse.Document.exe", "Pulse.Document.exe"),
@@ -93,7 +99,31 @@ def collect(root: Path, build: Path) -> list[tuple[Path, str]]:
             if not src_path.is_file():
                 raise SystemExit(f"missing file: {src_path}")
             items.append((src_path, dest))
+    actual_build = build if build.is_absolute() else root / build
+    archive_files = ("pulse_7zip.dll", "pulse_7zip_worker.exe", "7z.dll")
+    if any((actual_build / name).exists() for name in archive_files):
+        for name in (*archive_files, "licenses/7-Zip/License.txt", "licenses/7-Zip/NOTICE.txt"):
+            source = actual_build / name
+            if not source.is_file():
+                raise SystemExit(f"incomplete bundled archive tools: {source}")
+            items.append((source, name))
+    worker = actual_build / "ocr-worker"
+    if (worker / "ocr-worker.exe").is_file():
+        for file in sorted(p for p in worker.rglob("*") if p.is_file()):
+            items.append((file, "ocr-worker/" + file.relative_to(worker).as_posix()))
+    office = actual_build / "libreoffice"
+    if (office / "program" / "soffice.exe").is_file():
+        for file in sorted(p for p in office.rglob("*") if p.is_file()):
+            items.append((file, "libreoffice/" + file.relative_to(office).as_posix()))
     return items
+
+
+def partition_nested_payloads(items):
+    """Keep private component trees outside the flat, content-addressed app runtime."""
+    nested = [(source, relative) for source, relative in items
+              if relative.startswith(("ocr-worker/", "libreoffice/"))]
+    flat = [item for item in items if not item[1].startswith(("ocr-worker/", "libreoffice/"))]
+    return nested, flat
 
 
 def collect_dialog_bridge_stage(build: Path, dialog_build_x86: Path | None = None) -> list[tuple[Path, str]]:
@@ -180,6 +210,8 @@ def _shared_member(destination):
 
 
 def build_payload(items, version: str, channel: str = "windows", *, deduplicate=False) -> tuple[bytes, dict]:
+    if len(items) > 32768:
+        raise ValueError("installer payload exceeds the supported file count")
     files, blobs = [], []
     app_members = {}
     aliases = 0
@@ -333,15 +365,34 @@ def main() -> int:
     ap.add_argument("--stub", required=True, help="bootstrapper executable")
     ap.add_argument("--version", required=True)
     ap.add_argument("--out", required=True)
+    ap.add_argument("--archive-edition", action="store_true",
+                    help="package the archive edition with its private codec and without the LibreOffice runtime")
     ap.add_argument("--channel", choices=sorted(CHANNELS), default="windows",
                     help="release channel: windows (10/11) or win81")
     args = ap.parse_args()
+
+    if args.channel == "win81":
+        raise SystemExit("LibreOffice 26.8 requires Windows 10 or later; Pulse Office cannot package the win81 channel")
 
     root = Path(args.root).resolve()
     build = Path(args.build)
     stub = Path(args.stub)
     started = time.time()
     items = collect(root, build)
+    if args.archive_edition:
+        if not all(any(relative == name for _, relative in items) for name in
+                   ("pulse_7zip.dll", "pulse_7zip_worker.exe", "7z.dll")):
+            raise SystemExit("archive edition requires the complete bundled archive tools")
+        items = [(src, relative) for src, relative in items if not relative.startswith("libreoffice/")]
+    elif not all(any(relative == required for _, relative in items) for required in
+               ("libreoffice/program/soffice.exe", "libreoffice/program/soffice.com",
+                "libreoffice/license.txt", "libreoffice/NOTICE")):
+        raise SystemExit("LibreOffice runtime missing: prepare build/libreoffice before packaging Pulse Office")
+    # The optional OCR worker is a nested payload next to pulse.exe. The dialog
+    # runtime manifest only accepts direct build children, so keep it out of the
+    # runtime closure and copy it to the install root. The app searches its
+    # executable directory first, then the outer app root.
+    external_items, runtime_items = partition_nested_payloads(items)
     # The app launcher consumes its own immutable runtime independently of the
     # optional dialog closure. Both are packaged from the same source generation.
     actual_build = build if build.is_absolute() else root / build
@@ -354,11 +405,22 @@ def main() -> int:
         if has_decoupled_dialog_bridge_stage(dialog_stage):
             # Clean AppRuntime-only layout + Common Files Stub+Core stage; retires
             # legacy per-install C:\Program Files\Pulse\DialogBridge\<hash>\ bundles.
-            package_app_runtime_only(root, actual_build, bundle, args.version + "-compact1", items)
+            pointer = package_app_runtime_only(root, actual_build, bundle, args.version + "-compact1",
+                                               runtime_items)
+            if external_items:
+                for source, relative in external_items:
+                    target = bundle / relative
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copy2(source, target)
         else:
             # Fallback for builds without decoupled Stub+Core+Broker binaries.
-            package_installed_dual(root, actual_build, bundle, args.version + "-compact1", items, dialog_x86,
-                                  split_app_runtime=True)
+            package_installed_dual(root, actual_build, bundle, args.version + "-compact1", runtime_items,
+                                  dialog_x86, split_app_runtime=True)
+            if external_items:
+                for source, relative in external_items:
+                    target = bundle / relative
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copy2(source, target)
         items = [(f, f.relative_to(bundle).as_posix())
                  for f in sorted(bundle.rglob("*")) if f.is_file()]
         items.extend(dialog_stage)

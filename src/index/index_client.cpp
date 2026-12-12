@@ -33,16 +33,12 @@ bool IndexConfigurationRunning() {
 } // namespace
 
 std::wstring IndexClient::ExePath() {
-    wchar_t exe[MAX_PATH]{};
-    GetModuleFileNameW(nullptr, exe, ARRAYSIZE(exe));
-    wchar_t* slash = wcsrchr(exe, L'\\');
-    const std::wstring sibling = slash ? std::wstring(exe, slash + 1) + L"Pulse.Index.exe" : L"Pulse.Index.exe";
-    if (IsFile(sibling)) return sibling;  // common case: no service query
-    return ResolveIndexExecutable(sibling, InstalledServiceCommand(kServiceName), IsFile);
+    return {};  // The workbench never resolves a previous installation from SCM.
 }
 
 void IndexClient::Start(HWND notify, UINT status_msg, UINT search_msg, std::wstring pipe_name, std::wstring helper_executable) {
     Stop();
+    if (pipe_name == kPipeName) return;
     pipe_name_ = std::move(pipe_name);
     helper_executable_ = std::move(helper_executable);
     notify_ = notify;
@@ -117,46 +113,9 @@ void IndexClient::StartStoppedService() {
     CloseServiceHandle(scm);
 }
 
-bool IndexClient::SetServiceSearch(bool enabled, bool purge_index, DWORD* error) {
-    DWORD failure = NO_ERROR;
-    bool ok = false;
-    SC_HANDLE scm = OpenSCManagerW(nullptr, nullptr, SC_MANAGER_CONNECT);
-    if (!scm) {
-        if (error) *error = GetLastError();
-        return false;
-    }
-    if (SC_HANDLE svc = OpenServiceW(scm, kServiceName,
-            SERVICE_QUERY_STATUS | SERVICE_START | SERVICE_USER_DEFINED_CONTROL)) {
-        constexpr DWORD kDisable = 129, kDisablePurge = 130;   // index_host.cpp
-        for (int attempt = 0; attempt < 50; ++attempt) {
-            SERVICE_STATUS status{};
-            if (!QueryServiceStatus(svc, &status)) { failure = GetLastError(); break; }
-            if (status.dwCurrentState == SERVICE_STOPPED) {
-                const wchar_t* args[] = {enabled ? L"--enable-search" : L"--disable-search", L"--purge-index"};
-                const DWORD count = !enabled && purge_index ? 2 : 1;
-                ok = StartServiceW(svc, count, args) != FALSE;
-                if (!ok && GetLastError() == ERROR_SERVICE_ALREADY_RUNNING) { Sleep(100); continue; }
-                if (!ok) failure = GetLastError();
-                break;
-            }
-            if (status.dwCurrentState == SERVICE_RUNNING) {
-                if (enabled) { ok = true; break; }
-                SERVICE_STATUS after{};
-                ok = ControlService(svc, purge_index ? kDisablePurge : kDisable, &after) != FALSE;
-                if (!ok && GetLastError() == ERROR_SERVICE_CANNOT_ACCEPT_CTRL) { Sleep(100); continue; }
-                if (!ok) failure = GetLastError();
-                break;
-            }
-            Sleep(100);   // start or stop pending
-        }
-        if (!ok && failure == NO_ERROR) failure = ERROR_SERVICE_REQUEST_TIMEOUT;
-        CloseServiceHandle(svc);
-    } else {
-        failure = GetLastError();
-    }
-    CloseServiceHandle(scm);
-    if (error) *error = failure;
-    return ok;
+bool IndexClient::SetServiceSearch(bool, bool, DWORD* error) {
+    if (error) *error = ERROR_NOT_SUPPORTED;
+    return false;
 }
 
 namespace {
@@ -617,13 +576,7 @@ void IndexClient::CancelSession(uint64_t session_id) {
 }
 
 bool IndexClient::ServiceInstalled() const {
-    SC_HANDLE scm = OpenSCManagerW(nullptr, nullptr, SC_MANAGER_CONNECT);
-    if (!scm) return false;
-    SC_HANDLE svc = OpenServiceW(scm, kServiceName, SERVICE_QUERY_STATUS);
-    const bool ok = svc != nullptr;
-    if (svc) CloseServiceHandle(svc);
-    CloseServiceHandle(scm);
-    return ok;
+    return false;
 }
 
 bool IndexClient::RequestInstallService() {

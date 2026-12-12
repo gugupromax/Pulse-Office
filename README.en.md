@@ -141,16 +141,14 @@ A **Windows x64 C++20 source SDK, currently SDK preview 3**, provides interfaces
 
 ## Download, install and update
 
-| Edition | System | Installer |
+| Edition | System | Download |
 | --- | --- | --- |
-| Windows | Windows 10 / Windows 11 x64 | `PulseSetup-<version>.exe` |
+| Windows Workbench | Windows 10 / Windows 11 x64 | `PulseWorkbench-<version>-workbench.<revision>-windows-x64.zip` |
 | Windows 8.1 compatible | Windows 8.1 x64 | `PulseSetup-<version>-win81.exe` |
 
-Download an installer from [Releases](https://github.com/jimmgreen/pulse/releases/latest) and follow the wizard. Enable the PulseIndex service for whole-drive indexed search. New portable ZIP editions are no longer provided from 1.0.58 onward. Some previews, full-text search and external AI connections use on-demand enhancement packs.
+Get the package for your system from [Releases](https://github.com/jimmgreen/pulse/releases/latest). Extract the Workbench ZIP to run it directly or use the included per-user installation script. Download the new ZIP when updating Workbench. See [Workbench use and build instructions](docs/workbench.md).
 
-Pulse can check for updates in the background, or you can check manually under About & diagnostics. **Update and restart** downloads and verifies the installer, waits for ongoing tasks, saves the session, then installs and restores your windows. Any required Windows administrator confirmation still needs your approval. Downloads and waiting can be cancelled; updates do not forcibly interrupt file operations.
-
-The standard and compatibility editions receive their respective updates. Third-party download mirrors do not bypass signature or file verification. Version 1.0.2 and earlier must first install a newer installer manually. See [Automatic updates and releases](docs/automatic-updates.md).
+The Windows 8.1-compatible edition uses its existing installer and signed update manifest. **Update and restart** under About & diagnostics verifies the installer, waits for ongoing tasks, saves the session, then installs and restores your windows. Any required Windows administrator confirmation stays with the user. See [Automatic updates and releases](docs/automatic-updates.md).
 
 ## Build from source
 

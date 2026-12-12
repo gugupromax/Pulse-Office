@@ -166,6 +166,12 @@ static int Run() {
         const auto extracted = engine::Extract((out / L"v.7z.001").wstring(), dest.wstring(), false, never, quiet, {});
         std::printf("  volumes: status=%d error=%s\n", static_cast<int>(extracted.status), extracted.error.c_str());
         Check(extracted.status == engine::Status::Ok && Read(dest / L"源文件" / L"文档.txt").size() == 200003, "volumes extract from .001");
+        const auto missing = Fresh(root, L"missing-volumes");
+        fs::copy_file(out / L"v.7z.001", missing / L"v.7z.001");
+        const auto incomplete = Fresh(root, L"incomplete-output");
+        const auto rejected = engine::Extract((missing / L"v.7z.001").wstring(), incomplete.wstring(), false, never, quiet, {});
+        Check(rejected.status != engine::Status::Ok && fs::is_empty(incomplete),
+              "missing archive volumes fail without publishing a truncated archive");
     }
     // Damage, safety and hashes.
     {

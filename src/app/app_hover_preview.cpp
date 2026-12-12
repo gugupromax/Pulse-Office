@@ -671,28 +671,6 @@ bool HoverPreviewMessage(AppState& s, HWND hwnd, UINT msg, WPARAM wparam, LPARAM
     }
 }
 
-bool OpenHoverPreviewInQuickLook(AppState& s) {
-    auto& card = s.hoverPreview;
-    if (!card.visible) return false;
-    const int row = card.row;
-    const int slot = card.pane;
-    HideHoverPreview(s);
-    card.hidden_at = 0;
-    // No card over this row again when quick look closes.
-    card.quiet_row = row;
-    card.quiet_pane = slot;
-    app::Pane* pane = slot >= 0 ? PaneAtSlot(s, slot) : s.pane;
-    app::Tab* tab = pane ? pane->ActiveTab() : nullptr;
-    if (!tab || !tab->snapshot || row < 0 || row >= static_cast<int>(tab->EntryCount())) return false;
-    if (pane != s.pane) FocusPane(s, pane);
-    if (s.quickPreview->visible()) s.quickPreview->Close();
-    tab->SelectOnly(row);
-    EnsureRowVisible(s, *tab, row);
-    ToggleQuickPreview(s);
-    InvalidateRect(s.hwnd, nullptr, FALSE);
-    return true;
-}
-
 bool StageHoverDwellShot(AppState& s, int nth_file) {
     if (!StageHoverPreviewShot(s, nth_file)) return false;
     auto& card = s.hoverPreview;

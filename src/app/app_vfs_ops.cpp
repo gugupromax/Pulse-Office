@@ -1,3 +1,4 @@
+#include "workbench_tools.h"
 // app_vfs_ops.cpp - see app_vfs_ops.h.
 #include "app_vfs_ops.h"
 #include "app_internal.h"
@@ -365,7 +366,7 @@ std::wstring VfsPreviewMount(AppState& s, const std::wstring& archive) {
     std::wstring root = extensions::native::MountArchiveQuietly(s, archive);
     if (!root.empty()) root = VfsMountRoot(root);
     if (root.empty()) {
-        VfsNotice(s, l10n::Get(I::ArchivePluginRequired));
+        if (workbench::Browse(archive)) VfsNotice(s, l10n::Get(I::WorkbenchSevenZip));
         return {};
     }
     auto& mounts = PreviewMounts();

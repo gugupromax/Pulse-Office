@@ -2,6 +2,8 @@
 
 源码与发布页：<https://github.com/jimmgreen/pulse>。
 
+本页的客户端更新流程适用于 Windows 8.1 兼容安装版。Windows 10 / 11 工作台通过下载新版 ZIP 更新，见 [工作台说明](workbench.md)。
+
 从 1.0.3 开始，客户端启动约 15 秒后检查更新，持续运行时每 6 小时再检查一次。检查在后台进行；有新版本时显示可点击的提示，同一运行会话不会重复提示同一个版本。
 
 从 1.0.51 起，点击一次“更新并重启”后会自动下载并校验安装包，等待文件操作和索引迁移完成，保存窗口与标签页状态，再静默安装并重新打开。下载及等待阶段可取消；暂停或等待冲突处理的文件操作须由用户正常继续或取消，更新不会替用户中断它。会话保存失败会中止升级，保留当前窗口。升级重启会恢复本次标签和分栏，即使普通启动偏好是打开默认位置，也不修改该偏好。
@@ -32,14 +34,14 @@ git push origin v1.0.4
 
 GitHub Actions 的 **Build and publish Pulse** 工作流会构建、测试并打包两种版本。两者全部通过后，才发布 Release 并设为最新版本。单纯提交源码或上传 Actions 构建产物不会触发客户端更新。
 
-| 客户端 | 安装包 | 更新清单 |
+| 客户端 | 下载包 | 更新方式 |
 | --- | --- | --- |
-| Windows 10 / Windows 11 x64 | `PulseSetup-版本.exe` | `update-manifest.json` |
+| Windows 10 / Windows 11 x64 工作台 | `PulseWorkbench-版本-workbench.修订号-windows-x64.zip` | 下载新版 ZIP |
 | Windows 8.1 x64 | `PulseSetup-版本-win81.exe` | `update-manifest-win81.json` |
 
-从 1.0.58 起不再发布免安装版 ZIP，两种版本都只提供安装包。已有的免安装副本可以继续使用；要继续获得更新，请改用安装包安装。
+工作台修订号存放在 `cmake/workbench-revision.txt`。新版 Windows 10 / 11 工作台与原机器安装版采用不同的交付方式，原安装版用户可以手动下载工作台。
 
-增强包不进安装包。每种版本的构建各自生成内容搜索增强包（`content-<渠道>-*.lzms`）和 AI 增强包（`ai-<渠道>-Pulse.AI.exe.lzms`），由 `scripts/check_content_pack.ps1`（AI 增强包用 `-Key ai`）对照编进 `pulse.exe` 的目录核对大小和 SHA-256，发布时两种版本的增强包一起上传并逐个核对。
+每种版本的构建各自生成内容搜索增强包（`content-<渠道>-*.lzms`）和 AI 增强包（`ai-<渠道>-Pulse.AI.exe.lzms`），由 `scripts/check_content_pack.ps1`（AI 增强包用 `-Key ai`）对照编进 `pulse.exe` 的目录核对大小和 SHA-256，发布时两种版本的增强包一起上传并逐个核对。增强包目录和 Windows 8.1 客户端更新源指向 `jimmgreen/pulse`，其他仓库的工作流保留构建产物供验证。
 
 Release 正文自动提供上述系统说明与下载入口。不要重复覆盖已经公开发布的版本；修复发布问题时递增版本号。
 

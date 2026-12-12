@@ -46,7 +46,7 @@ inline std::wstring EndpointName(std::wstring_view requested) {
     DWORD session = 0;
     const auto sid = CurrentUserSidString();
     if (sid.empty() || !ProcessIdToSessionId(GetCurrentProcessId(), &session)) return {};
-    return std::wstring(L"Local\\Pulse.Singleton") + L"-" + sid + L"-" + std::to_wstring(session);
+    return std::wstring(L"Local\\PulseWorkbench.Singleton") + L"-" + sid + L"-" + std::to_wstring(session);
 }
 inline bool Created(HANDLE process, FILETIME& value) {
     FILETIME exit{}, kernel{}, user{};

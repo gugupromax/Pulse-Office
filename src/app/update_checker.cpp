@@ -374,7 +374,7 @@ struct UpdateChecker::State {
 
 UpdateChecker::~UpdateChecker() { Stop(); }
 
-bool UpdateChecker::Enabled() noexcept { return PULSE_UPDATE_ENABLED != 0; }
+bool UpdateChecker::Enabled() noexcept { return false; } // Workbench uses separately named version directories.
 bool UpdateChecker::checking() const noexcept { return state_ && state_->checking; }
 
 bool UpdateChecker::CheckAsync(HWND notify, UINT message) {

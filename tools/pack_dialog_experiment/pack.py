@@ -48,7 +48,8 @@ APP_CONTRACT = {'manifest': 1, 'kind': 'AppRuntime'}
 APP_REQUIRED = ['pulse.exe', 'lumatext.dll', 'pulse_shell.exe']
 APP_OPTIONAL = {'pulse.ai.exe', 'pulse.content.exe', 'pulse.document.exe', 'pulse.index.exe',
                 'pulse_hotkey_broker.exe', 'pulse_start_pin.dll', 'pulse_integration.exe',
-                'pulse_explorer_bridge.exe'}
+                'pulse_explorer_bridge.exe', 'pulse_office_archive.dll'}  # office_archive.cpp: on-demand fallback
+ARCHIVE_COMPONENTS = {'pulse_7zip.dll', 'pulse_7zip_worker.exe', '7z.dll'}
 
 
 def dialog_binary(name):
@@ -423,6 +424,14 @@ def verify(directory, require_marker=True, *, allow_thin=True, app_runtime=False
         pending, reachable = [name.lower() for name in required], set()
         if app_runtime:
             pending.extend(APP_OPTIONAL.intersection(by_name))
+            # runtime.cpp registers the embedded package; worker_client.cpp and
+            # sevenzip_com.h load the worker and codec from the same bundle.
+            if ARCHIVE_COMPONENTS.intersection(by_name):
+                if not ARCHIVE_COMPONENTS.issubset(by_name):
+                    raise PackageError('incomplete archive runtime')
+                if not {'licenses/7-zip/license.txt', 'licenses/7-zip/notice.txt'}.issubset(expected):
+                    raise PackageError('archive runtime license missing')
+                pending.extend(ARCHIVE_COMPONENTS)
         while pending:
             name = pending.pop()
             if name in reachable: continue

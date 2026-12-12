@@ -164,8 +164,13 @@ int wmain() {
                 ++coverage[static_cast<int>(item)];
             }
         }
-        for (int i = 0; i < app::kBuiltinMenuItemCount; ++i)
-            unique_surfaces &= coverage[i] == (app::BuiltinMenuShared(static_cast<BuiltinMenuItem>(i)) ? 2 : 1);
+        const auto toolbar_only = [](BuiltinMenuItem item) {
+            return item == BuiltinMenuItem::CopyToTarget || item == BuiltinMenuItem::MoveToTarget;
+        };
+        for (int i = 0; i < app::kBuiltinMenuItemCount; ++i) {
+            const auto item = static_cast<BuiltinMenuItem>(i);
+            unique_surfaces &= coverage[i] == (toolbar_only(item) ? 0 : app::BuiltinMenuShared(item) ? 2 : 1);
+        }
         check(unique_surfaces && app::BuiltinMenuShared(BuiltinMenuItem::MapNetworkDrive),
             "CMI-B12 every setting has unique surface coverage; map drive is shared");
         const auto item_surface = app::BuiltinMenuDefaultOrder(app::BuiltinMenuSurface::Item);
@@ -175,8 +180,10 @@ int wmain() {
             const auto item = static_cast<BuiltinMenuItem>(i);
             const bool background = item == BuiltinMenuItem::FindDuplicates || item == BuiltinMenuItem::AiOrganizeHere ||
                 item == BuiltinMenuItem::NewTemplates || item == BuiltinMenuItem::Git || item == BuiltinMenuItem::ConnectServer;
-            const bool shared = item == BuiltinMenuItem::MapNetworkDrive;
-            new_surfaces &= (std::find(item_surface.begin(), item_surface.end(), item) != item_surface.end()) == !background;
+            const bool shared = item == BuiltinMenuItem::MapNetworkDrive || item == BuiltinMenuItem::OpenNativeExplorer ||
+                item == BuiltinMenuItem::OpenInOtherPane;
+            new_surfaces &= (std::find(item_surface.begin(), item_surface.end(), item) != item_surface.end()) ==
+                (!background && !toolbar_only(item));
             new_surfaces &= (std::find(background_surface.begin(), background_surface.end(), item) != background_surface.end()) == (background || shared);
         }
         check(new_surfaces, "CMI-B13 each added setting belongs to its actual menu surface");

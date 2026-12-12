@@ -1595,21 +1595,12 @@ void MainRenderer::DrawSettingsCore(const WindowViewModel& vm, const D2D1_RECT_F
                 I::GlobalSearchDoubleCtrlGap,I::GlobalSearchDoubleCtrlGapDesc,3,L"\xE916");
             divider(lay.global_search_gap_card);
             dim_end(dim_gap);
-            const bool dim_apps=dim_begin(!vm.settings_global_search_enabled);
-            toggle(lay.global_search_apps_row,I::GlobalSearchApps,I::GlobalSearchAppsDesc,L"\xE71D",vm.settings_global_search_apps,43);
-            divider(lay.global_search_apps_row);
-            dim_end(dim_apps);
-            const bool dim_apps_first=dim_begin(!vm.settings_global_search_enabled || !vm.settings_global_search_apps);
-            toggle(lay.global_search_apps_first_row,I::GlobalSearchAppsFirst,I::GlobalSearchAppsFirstDesc,L"\xE74A",vm.settings_global_search_apps_first,47);
-            divider(lay.global_search_apps_first_row);
-            dim_end(dim_apps_first);
         }
         toggle(lay.search_pinyin_row,I::SearchPinyin,I::SearchPinyinDesc,L"\xE721",vm.settings_search_pinyin,9);divider(lay.search_pinyin_row);
         toggle(lay.jump_history_row,I::JumpHistory,I::JumpHistoryDesc,L"\xE823",vm.settings_jump_history,44,lay.jump_history_clear.left-12*scale_);
         button(lay.jump_history_clear,l10n::Get(I::JumpHistoryClear),H::SettingsToggle,45,false,!vm.settings_jump_history_empty);
         divider(lay.jump_history_row);
-        label(lay.filename_status,l10n::Get(I::SettingsFilenameIndex),vm.settings_index_status,L"\xE8A5",lay.filename_status.right-16*scale_);divider(lay.filename_status);
-        disclosure(lay.disclosure[1],I::SettingsMaintenance,I::SettingsMaintenanceDesc,L"\xE713",1,false);
+        label(lay.filename_status,l10n::Get(I::SettingsFilenameIndex),L"Everything",L"\xE8A5",lay.filename_status.right-16*scale_);divider(lay.filename_status);
         label(lay.content_header,l10n::Get(I::SettingsContentFolders),vm.settings_content_summary,L"\xE8B7",
             lay.content_header.right-16*scale_);
         divider(lay.content_header);

@@ -424,6 +424,9 @@ bool FlushCopyToDisk(const std::wstring& path, DWORD attributes, DWORD& error, b
 COPYFILE2_MESSAGE_ACTION CALLBACK SmallCopyPool::Progress(const COPYFILE2_MESSAGE* message, PVOID opaque) {
     const auto& context = *static_cast<ProgressContext*>(opaque);
     auto& pool = *context.pool;
+    if (context.move_source && !*context.move_source && message->Type == COPYFILE2_CALLBACK_STREAM_STARTED &&
+        message->Info.StreamStarted.dwStreamNumber == 1)
+        *context.move_source = ReadMoveSourceVersion(message->Info.StreamStarted.hSourceFile);
     if (context.owned_output && !*context.owned_output) {
         HANDLE target = INVALID_HANDLE_VALUE;
         switch (message->Type) {
@@ -516,13 +519,13 @@ SmallCopyResult SmallCopyPool::Run(const SmallCopyJob& job, std::unique_ptr<SHA2
         }
     }
     ProgressContext context{this, job.index, (job.verify || job.staged || job.unbuffered) ? &result.owned_output : nullptr,
-                            &job, &lease, &turn};
+                            &job, &lease, &turn, job.move ? &result.move_source : nullptr};
     // Link semantics survive an unsupported no-buffering retry unchanged.
     COPYFILE2_EXTENDED_PARAMETERS parameters{};
     parameters.dwSize = sizeof(parameters);
     parameters.dwCopyFlags = COPY_FILE_COPY_SYMLINK | COPY_FILE_FAIL_IF_EXISTS |
         (job.unbuffered ? COPY_FILE_NO_BUFFERING : 0);
-    if (job.verify || job.staged || job.unbuffered || job.bytes >= (1ull << 20)) {
+    if (job.move || job.verify || job.staged || job.unbuffered || job.bytes >= (1ull << 20)) {
         parameters.pProgressRoutine = Progress;
         parameters.pvCallbackContext = &context;
     }
@@ -559,7 +562,8 @@ SmallCopyResult SmallCopyPool::Run(const SmallCopyJob& job, std::unique_ptr<SHA2
         };
         const auto started = profile ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
         if (job.phase_eta) job.phase_eta->Begin(job.index, GetTickCount64(), job.bytes);
-        const HRESULT hr = CopyLargeFile(job.source, job.destination, true, *job.chunked, control, &result.owned_output);
+        const HRESULT hr = CopyLargeFile(job.source, job.destination, true, *job.chunked, control,
+                                        &result.owned_output, context.move_source);
         if (job.phase_eta) job.phase_eta->Finish(job.index, GetTickCount64(), hr == S_OK && !pause_.load());
         if (profile) {
             profile->copy_work_ns += static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(
@@ -586,6 +590,7 @@ SmallCopyResult SmallCopyPool::Run(const SmallCopyJob& job, std::unique_ptr<SHA2
         }
         parameters.dwCopyFlags &= ~COPY_FILE_NO_BUFFERING;
         result.buffered_retry = true;
+        result.move_source.reset();
         result.hr = copy();
     }
     if (FAILED(result.hr)) {

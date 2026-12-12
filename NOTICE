@@ -1,0 +1,38 @@
+Pulse Office
+
+This is a modified copy of Pulse v1.0.62, distributed under the Apache License,
+Version 2.0. The original project is maintained by jimmgreen and contributors.
+Project: https://github.com/jimmgreen/pulse
+License: https://github.com/jimmgreen/pulse/blob/v1.0.62/LICENSE
+
+The title bar, preview defaults, sidebar, and file context menu were modified.
+The context menu reuses the original ZIP compression command and adds an
+editor for UTF-8 text and Markdown, offline OCR, and image conversion through
+Windows Imaging Component. The sidebar adds a local to-do list stored in the
+user's Pulse profile.
+
+The built-in archive extractor derives from MultiTool Office and uses Rust
+libraries sevenz-rust2, zip, flate2, tar, tempfile, and unrar-rs. See the
+bundled MultiTool Office NOTICE for license and copyright details.
+
+The optional OCR worker used by this distribution is from MultiTool Office,
+a modified Apache-2.0 project with upstream attribution to MultiTool Office
+Next (Copyright 2026 Lee). The worker has its own bundled notices.
+Project: https://github.com/gugupromax/MultiTool-Office
+Upstream: https://github.com/d8349565/MultiTool-Office-Next
+
+The generated locale files include changes from tools/l10n/catalog.tsv.
+Third-party components retain the license and attribution files supplied with
+their source.
+
+Word-to-PDF conversion uses an unmodified LibreOffice 26.8.3.1 runtime
+distributed by The Document Foundation. LibreOffice is available under MPL 2.0
+and includes components under other open-source licenses. Its bundled
+license.txt, LICENSE.html, NOTICE and other notices are preserved in the
+libreoffice directory.
+License information: https://www.libreoffice.org/licenses/
+Corresponding source archives:
+https://download.documentfoundation.org/libreoffice/src/26.8.3/libreoffice-26.8.3.1.tar.xz
+https://download.documentfoundation.org/libreoffice/src/26.8.3/libreoffice-dictionaries-26.8.3.1.tar.xz
+https://download.documentfoundation.org/libreoffice/src/26.8.3/libreoffice-help-26.8.3.1.tar.xz
+https://download.documentfoundation.org/libreoffice/src/26.8.3/libreoffice-translations-26.8.3.1.tar.xz

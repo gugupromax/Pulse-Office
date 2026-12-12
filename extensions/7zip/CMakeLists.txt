@@ -37,11 +37,17 @@ target_link_libraries(pulse_7zip_worker PRIVATE pulse_7zip_engine pulse_7zip_ipc
 
 # Host-facing UI/command/preview/task extension DLL (zero 7z.dll linkage).
 set(PLUGIN_SOURCES plugin.cpp text.cpp settings.cpp association.cpp jobs.cpp dialogs.cpp vfs_mount.cpp worker_client.cpp)
-add_library(pulse_7zip SHARED ${PLUGIN_SOURCES} plugin.rc)
+add_executable(pulse_7zip_format_catalog format_catalog_main.cpp)
+target_link_libraries(pulse_7zip_format_catalog PRIVATE pulse_7zip_engine)
+set(format_catalog "${CMAKE_CURRENT_BINARY_DIR}/bundled_formats.inc")
+add_custom_command(OUTPUT "${format_catalog}"
+    COMMAND pulse_7zip_format_catalog "${format_catalog}"
+    DEPENDS pulse_7zip_format_catalog "${CMAKE_CURRENT_BINARY_DIR}/7z.dll" VERBATIM)
+add_library(pulse_7zip SHARED ${PLUGIN_SOURCES} plugin.rc "${format_catalog}")
 set_source_files_properties(${PLUGIN_SOURCES} PROPERTIES OBJECT_DEPENDS "${PULSE_PUBLIC_HEADERS}")
 file(GLOB_RECURSE PULSE_7ZIP_ICONS CONFIGURE_DEPENDS "${CMAKE_CURRENT_LIST_DIR}/icons/*.ico")
 set_source_files_properties(plugin.rc PROPERTIES OBJECT_DEPENDS "${PULSE_7ZIP_ICONS}")
-target_include_directories(pulse_7zip PRIVATE "${PULSE_SDK_INCLUDE}")
+target_include_directories(pulse_7zip PRIVATE "${PULSE_SDK_INCLUDE}" "${CMAKE_CURRENT_BINARY_DIR}")
 target_compile_features(pulse_7zip PRIVATE cxx_std_20)
 target_compile_options(pulse_7zip PRIVATE "$<$<COMPILE_LANGUAGE:CXX>:/W4;/permissive-;/utf-8>")
 target_compile_definitions(pulse_7zip PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN)

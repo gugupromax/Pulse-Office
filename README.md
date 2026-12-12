@@ -1,5 +1,7 @@
 # Pulse
 
+**当前 Windows x64 候选为 Pulse 文件工作台。** 全盘快搜使用独立 Everything，归档使用独立 7-Zip。运行与安装见[工作台说明](docs/workbench.md)。使用 `build_installer.bat` 构建单独命名的工作台 ZIP。下文旧版安装包及服务说明适用于历史完整版。
+
 <img src="assets/pulse-logo.png" alt="Pulse" width="80">
 
 **不只是打开文件夹，而是把文件、素材和日常工作整理到一起。**
@@ -141,16 +143,14 @@ Ctrl+Shift+F 打开高级搜索；Ctrl+Shift+K 打开命令面板，记不住某
 
 ## 下载、安装与更新
 
-| 版本 | 适用系统 | 安装包 |
+| 版本 | 适用系统 | 下载包 |
 | --- | --- | --- |
-| Windows 版 | Windows 10 / Windows 11 x64 | `PulseSetup-版本.exe` |
+| Windows 工作台 | Windows 10 / Windows 11 x64 | `PulseWorkbench-版本-workbench.修订号-windows-x64.zip` |
 | Windows 8.1 兼容版 | Windows 8.1 x64 | `PulseSetup-版本-win81.exe` |
 
-从 [Releases](https://github.com/jimmgreen/pulse/releases/latest) 下载安装包，按向导完成安装；可启用 PulseIndex 服务以使用全盘索引搜索。从 1.0.58 起不再提供新的便携 ZIP。部分预览、全文搜索和外部 AI 连接能力使用按需增强包。
+从 [Releases](https://github.com/jimmgreen/pulse/releases/latest) 下载对应版本。工作台解压即可运行，也可用随包脚本安装到当前用户目录。工作台通过下载新版 ZIP 更新，参见 [工作台使用与构建](docs/workbench.md)。
 
-Pulse 可在后台检查更新，或在「关于与诊断」中手动检查。**更新并重启**会下载、校验安装包，等待进行中的任务完成，保存会话后安装并恢复窗口；必要的 Windows 管理员确认仍需手动完成。下载与等待可取消，不会替你强行中断文件操作。
-
-普通版与兼容版分别接收适用的更新，第三方加速源不绕过签名与文件校验。1.0.2 及更早版本需先手动安装较新的安装包。详见 [自动更新与发布](docs/automatic-updates.md)。
+Windows 8.1 兼容版沿用安装器和签名更新清单。「关于与诊断」中的 **更新并重启** 会校验安装包，等待进行中的任务完成，保存会话后安装并恢复窗口。Windows 所需的管理员确认仍由用户完成。详见 [自动更新与发布](docs/automatic-updates.md)。
 
 ## 从源码构建
 

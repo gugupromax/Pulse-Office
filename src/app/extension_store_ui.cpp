@@ -106,7 +106,7 @@ public:
         if (root.empty() && persist && extensions::PackageCount() == 0) {
             wchar_t base[32768]{};
             const auto count = GetEnvironmentVariableW(L"LOCALAPPDATA", base, 32768);
-            if (count && count < 32768) root = std::filesystem::path(base) / L"Pulse" / L"extensions";
+            if (count && count < 32768) root = std::filesystem::path(base) / L"PulseWorkbench" / L"extensions";
         }
         if (!root.empty() && !root.is_absolute()) root.clear();
         if (!root.empty()) {

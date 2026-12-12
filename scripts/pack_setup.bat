@@ -1,6 +1,5 @@
 @echo off
-rem Pack a Release build into dist\PulseSetup-<version>[-win81].exe with the
-rem Pulse setup (src\setup bootstrapper + tools\pack_installer\pack_installer.py).
+rem Pack a Release build as a Workbench ZIP or a Windows 8.1 setup EXE.
 rem usage: scripts\pack_setup.bat <build dir> <windows|win81> [x86 dialog build dir]
 setlocal
 cd /d "%~dp0.."
@@ -10,6 +9,18 @@ set "PULSE_CHANNEL=%~2"
 set "PULSE_DIALOG_BUILD_X86=%~3"
 if not defined PULSE_BUILD_DIR set "PULSE_BUILD_DIR=build"
 if not defined PULSE_CHANNEL set "PULSE_CHANNEL=windows"
+if /i not "%PULSE_CHANNEL%"=="windows" goto win81
+if not defined PULSE_WORKBENCH_OCR_DIR set "PULSE_WORKBENCH_OCR_DIR=%CD%\output\dependencies\ocr-worker"
+if not defined PULSE_WORKBENCH_LIBREOFFICE_DIR set "PULSE_WORKBENCH_LIBREOFFICE_DIR=%CD%\output\dependencies\libreoffice"
+powershell -NoProfile -ExecutionPolicy Bypass -File "%CD%\scripts\check_release_payload.ps1" -BuildDir "%PULSE_BUILD_DIR%" || exit /b 1
+python -B tools\pack_installer\pack_workbench.py --build "%PULSE_BUILD_DIR%" --ocr-dir "%PULSE_WORKBENCH_OCR_DIR%" --libreoffice-dir "%PULSE_WORKBENCH_LIBREOFFICE_DIR%"
+exit /b %errorlevel%
+
+:win81
+if /i not "%PULSE_CHANNEL%"=="win81" (
+    echo Unknown release channel: %PULSE_CHANNEL%
+    exit /b 1
+)
 rem Accept a relative (to the repository) or absolute build directory.
 for %%I in ("%PULSE_BUILD_DIR%") do set "PULSE_BUILD_DIR=%%~fI"
 set "PULSE_DIALOG_X86_ARG="

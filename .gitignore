@@ -75,6 +75,15 @@ CONERR$
 /docs/index-migration-review.md
 /docs/list-visibility-upgrade-r6.md
 /docs/windows-8.1-candidate.md
+/docs/fullscan-smallfiles-1.0.62-r3.md
+/docs/project-consolidation.md
+/docs/r3-final-acceptance.md
+/docs/replacement-audit-1.0.62.md
+/docs/reuse-baseline-1.0.62.md
+/docs/search-archive-candidate-1.0.62.md
+/docs/search-archive-r2-1.0.62.md
+/docs/staging-cancel-r3-1.0.62.md
+/docs/workbench-delivery-1.0.62.md
 /docs/research/
 /docs/plans/
 /todo.md
@@ -84,6 +93,8 @@ CONERR$
 *.pulse-ext
 
 # Local tool state
+/.tools/
+/office/archive/target/
 /.pnpm-store/
 /.summary.jsonl
 /.c2c.json

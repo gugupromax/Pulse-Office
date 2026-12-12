@@ -12,6 +12,7 @@
 #include "action_settings.h"
 #include "../app_internal.h"
 #include "../app_commands.h"
+#include "../office_system_tools.h"
 #include "../cloud_roots.h"
 #include "../drive_verbs.h"
 #include "../git_ui.h"
@@ -856,8 +857,8 @@ constexpr Def kDefs[] = {
     // P4: 搜索与预览
     {"search.open", I::ActSearchOpen, I::ActDomSearch, L"\xE721", P::None, kNoKey, 0, kNoRun, kAlways, nullptr,
      true},
-    {"search.global", I::GlobalSearch, I::ActDomSearch, L"\xE721", P::None, kNoKey, 0,
-     +[](AppState& s) { ToggleGlobalSearch(s); }, kAlways},
+    {"search.global", I::GlobalSearch, I::ActDomSearch, L"\xE721", P::None, kNoKey, CmdWorkbenchGlobalSearch,
+     kNoRun, kAlways},
     {"index.status", I::ActIndexStatus, I::ActDomSearch, L"\xE9D9", P::None, kNoKey, 0, kNoRun, FillIndexStatus,
      nullptr, true},
     {"file.compute_size", I::ComputeSize, I::ActDomFiles, L"\xE8B7", P::None, kNoKey, 0, ComputeSize,
@@ -875,6 +876,22 @@ constexpr Def kDefs[] = {
     {"keymap.read", I::ActKeymapRead, I::ActDomApp, L"\xE765", P::None, kNoKey, 0, kNoRun, kAlways, nullptr, true},
     {"keymap.set", I::ActKeymapSet, I::ActDomApp, L"\xE765", P::None, kNoKey, 0, kNoRun, kAlways, nullptr, true},
     // P4b: 右键菜单与其他程序
+    {"system.context", I::OfficeSystemContext, I::ActDomApp, L"\xE8A7", P::None, kNoKey, 0,
+     +[](AppState& s) { office::OpenSystemTool(s, L"pulse:office-system:context"); }, kAlways},
+    {"system.startup", I::OfficeSystemStartup, I::ActDomApp, L"\xE7E8", P::None, kNoKey, 0,
+     +[](AppState& s) { office::OpenSystemTool(s, L"pulse:office-system:startup"); }, kAlways},
+    {"system.default_apps", I::OfficeSystemDefaultApps, I::ActDomApp, L"\xE8A7", P::None, kNoKey, 0,
+     +[](AppState& s) { office::OpenSystemTool(s, L"pulse:office-system:default-apps"); }, kAlways},
+    {"system.memory", I::OfficeSystemMemory, I::ActDomApp, L"\xEDA2", P::None, kNoKey, 0,
+     +[](AppState& s) { office::OpenSystemTool(s, L"pulse:office-system:memory"); }, kAlways},
+    {"system.cleanup", I::OfficeSystemCleanup, I::ActDomApp, L"\xE74D", P::None, kNoKey, 0,
+     +[](AppState& s) { office::OpenSystemTool(s, L"pulse:office-system:cleanup"); }, kAlways},
+    {"system.update", I::OfficeSystemUpdate, I::ActDomApp, L"\xE895", P::None, kNoKey, 0,
+     +[](AppState& s) { office::OpenSystemTool(s, L"pulse:office-system:update"); }, kAlways},
+    {"system.firewall", I::OfficeSystemFirewall, I::ActDomApp, L"\xE72E", P::None, kNoKey, 0,
+     +[](AppState& s) { office::OpenSystemTool(s, L"pulse:office-system:firewall"); }, kAlways},
+    {"system.popup", I::OfficeSystemPopup, I::ActDomApp, L"\xE7BA", P::None, kNoKey, 0,
+     +[](AppState& s) { office::OpenSystemTool(s, L"pulse:office-system:popup"); }, kAlways},
     {"file.context_menu", I::ContextMenu, I::ActDomFiles, L"\xE712", P::None, L"Shift+F10", 0,
      +[](AppState& s) { ShowKeyboardContextMenu(s); }, kAlways},
     {"shell.verbs", I::ActShellVerbs, I::ActDomFiles, L"\xE712", P::None, kNoKey, 0, kNoRun, kAlways, nullptr, true},
