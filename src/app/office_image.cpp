@@ -29,6 +29,19 @@ constexpr size_t kMaxOutputBytes = 96ull * 1024 * 1024;
 constexpr uint64_t kMaxPixels = 40ull * 1000 * 1000;
 constexpr UINT kMaxEdge = 16384;
 
+struct OutputSpec { const GUID* container; const wchar_t* extension; };
+
+OutputSpec Spec(ImageOutputFormat format) {
+    switch (format) {
+    case ImageOutputFormat::Png: return {&GUID_ContainerFormatPng, L"png"};
+    case ImageOutputFormat::Jpeg: return {&GUID_ContainerFormatJpeg, L"jpg"};
+    case ImageOutputFormat::Webp: return {&GUID_ContainerFormatWebp, L"webp"};
+    case ImageOutputFormat::Tiff: return {&GUID_ContainerFormatTiff, L"tiff"};
+    case ImageOutputFormat::Bmp: return {&GUID_ContainerFormatBmp, L"bmp"};
+    }
+    return {};
+}
+
 struct ComScope {
     bool uninit = false;
     ComScope() {
@@ -116,12 +129,8 @@ bool EncodeToMemory(IWICImagingFactory* factory, IWICBitmapSource* source,
         width > kMaxEdge || height > kMaxEdge ||
         static_cast<uint64_t>(width) * height > kMaxPixels) return false;
 
-    GUID container = GUID_ContainerFormatPng;
-    if (format == ImageOutputFormat::Jpeg) container = GUID_ContainerFormatJpeg;
-    else if (format == ImageOutputFormat::Webp) container = GUID_ContainerFormatWebp;
-
     ComPtr<IWICBitmapEncoder> encoder;
-    if (FAILED(factory->CreateEncoder(container, nullptr, &encoder))) return false;
+    if (FAILED(factory->CreateEncoder(*Spec(format).container, nullptr, &encoder))) return false;
     ComPtr<IStream> stream;
     if (FAILED(CreateStreamOnHGlobal(nullptr, TRUE, &stream))) return false;
     if (FAILED(encoder->Initialize(stream.Get(), WICBitmapEncoderNoCache))) return false;
@@ -136,6 +145,16 @@ bool EncodeToMemory(IWICImagingFactory* factory, IWICBitmapSource* source,
         value.vt = VT_R4;
         value.fltVal = 0.92f;
         properties->Write(1, &option, &value);
+    }
+    if (format == ImageOutputFormat::Bmp) {
+        // The V5 header lets the Windows BMP codec preserve alpha.
+        if (!properties) return false;
+        PROPBAG2 option{};
+        option.pstrName = const_cast<LPOLESTR>(L"EnableV5Header32bppBGRA");
+        VARIANT value{};
+        value.vt = VT_BOOL;
+        value.boolVal = VARIANT_TRUE;
+        if (FAILED(properties->Write(1, &option, &value))) return false;
     }
     if (FAILED(frame->Initialize(properties.Get())) || FAILED(frame->SetSize(width, height))) return false;
 
@@ -176,8 +195,7 @@ bool EncodeToMemory(IWICImagingFactory* factory, IWICBitmapSource* source,
         if (FAILED(frame->SetPixelFormat(&pixel_format))) return false;
         if (FAILED(frame->WriteSource(flat.Get(), nullptr))) return false;
     } else {
-        // PNG and WebP keep the alpha channel. Ask the encoder which pixel format
-        // it accepts, then convert the decoded frame to that format.
+        // Ask the encoder which pixel format it accepts before converting the frame.
         WICPixelFormatGUID pixel_format = GUID_WICPixelFormat32bppBGRA;
         if (FAILED(frame->SetPixelFormat(&pixel_format))) return false;
         ComPtr<IWICFormatConverter> converter;
@@ -248,20 +266,20 @@ bool IsConvertibleImage(const std::wstring& path) {
 }
 
 bool ImageOutputAvailable(ImageOutputFormat format) {
-    GUID container = GUID_ContainerFormatPng;
-    if (format == ImageOutputFormat::Jpeg) container = GUID_ContainerFormatJpeg;
-    else if (format == ImageOutputFormat::Webp) container = GUID_ContainerFormatWebp;
+    const auto spec = Spec(format);
+    if (!spec.container) return false;
     ComScope com;
     ComPtr<IWICImagingFactory> factory;
     if (FAILED(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER,
                                 IID_PPV_ARGS(&factory)))) return false;
     ComPtr<IWICBitmapEncoder> encoder;
-    return SUCCEEDED(factory->CreateEncoder(container, nullptr, &encoder));
+    return SUCCEEDED(factory->CreateEncoder(*spec.container, nullptr, &encoder));
 }
 
 bool ConvertImage(const std::wstring& source, ImageOutputFormat format, std::wstring& output) {
     output.clear();
-    if (!IsConvertibleImage(source)) return false;
+    const auto spec = Spec(format);
+    if (!spec.container || !IsConvertibleImage(source)) return false;
     const std::wstring display = FullPath(pulse::path::StripExtendedPathPrefix(source));
     std::vector<uint8_t> input;
     if (!ReadWholeFile(display, input)) return false;
@@ -287,10 +305,7 @@ bool ConvertImage(const std::wstring& source, ImageOutputFormat format, std::wst
     std::vector<uint8_t> encoded;
     if (!EncodeToMemory(factory.Get(), frame.Get(), format, encoded)) return false;
 
-    std::wstring extension = L"png";
-    if (format == ImageOutputFormat::Jpeg) extension = L"jpg";
-    else if (format == ImageOutputFormat::Webp) extension = L"webp";
-    const std::wstring target = MakeUniqueTarget(display, extension);
+    const std::wstring target = MakeUniqueTarget(display, spec.extension);
     if (target.empty()) return false;
 
     GUID nonce{};

@@ -312,6 +312,8 @@ DWORD BundleVerifier::Verify(const std::wstring& directory, std::string_view exp
                 for (const auto* name : {"pulse.ai.exe", "pulse.content.exe", "pulse.document.exe",
                         "pulse.index.exe", "pulse_hotkey_broker.exe", "pulse_start_pin.dll", "pulse_integration.exe",
                         "pulse_explorer_bridge.exe", "pulse_office_archive.dll"}) {
+                    // Historical explicit manifests may retain this retired DLL.
+                    // Current package collectors never add it.
                     if (binaries.contains(name)) reachable.insert(name);
                 }
                 // runtime.cpp verifies the embedded archive declaration; the

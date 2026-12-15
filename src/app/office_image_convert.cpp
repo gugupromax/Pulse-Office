@@ -33,6 +33,14 @@ constexpr UINT_PTR kJobTimer = 1;
 constexpr int kStartButton = 201;
 constexpr int kCloseButton = 202;
 constexpr int kFormatBase = 210;
+struct FormatOption { office::ImageOutputFormat value; StringId label; };
+constexpr FormatOption kFormats[] = {
+    {office::ImageOutputFormat::Png, StringId::OfficeImageConvertPng},
+    {office::ImageOutputFormat::Jpeg, StringId::OfficeImageConvertJpeg},
+    {office::ImageOutputFormat::Webp, StringId::OfficeImageConvertWebp},
+    {office::ImageOutputFormat::Tiff, StringId::OfficeImageConvertTiff},
+    {office::ImageOutputFormat::Bmp, StringId::OfficeImageConvertBmp},
+};
 
 struct ConvertJob {
     std::atomic_bool cancelled{false};
@@ -50,14 +58,14 @@ struct Dialog {
     HWND header = nullptr;
     HWND files = nullptr;
     HWND format_label = nullptr;
-    HWND formats[3]{};
+    HWND formats[std::size(kFormats)]{};
     HWND hint = nullptr;
     HWND status = nullptr;
     HWND start = nullptr;
     HWND close = nullptr;
     int format_count = 0;
     int format_index = 0;
-    std::vector<office::ImageOutputFormat> format_values;
+    std::vector<FormatOption> format_values;
     std::vector<std::wstring> paths;
     std::shared_ptr<ConvertJob> job;
     float scale = 1.0f;
@@ -125,7 +133,7 @@ void EnableControls(Dialog& dialog, bool enable) {
 void UpdateHint(Dialog& dialog) {
     std::wstring text = l10n::Get(StringId::OfficeImageConvertHint);
     if (dialog.format_index >= 0 && dialog.format_index < dialog.format_count &&
-        dialog.format_values[static_cast<size_t>(dialog.format_index)] == office::ImageOutputFormat::Jpeg) {
+        dialog.format_values[static_cast<size_t>(dialog.format_index)].value == office::ImageOutputFormat::Jpeg) {
         text += L"\n";
         text += l10n::Get(StringId::OfficeImageConvertJpegNote);
     }
@@ -149,10 +157,12 @@ void PlaceChildren(HWND hwnd, const Dialog& dialog) {
     MoveWindow(dialog.files, margin, dip(40), width, dip(108), TRUE);
     MoveWindow(dialog.format_label, margin, dip(158), width, dip(20), TRUE);
     int x = margin;
+    const int gap = dip(8);
+    const int slot = dialog.format_count ? (width - (dialog.format_count - 1) * gap) / dialog.format_count : width;
     for (int i = 0; i < dialog.format_count; ++i) {
-        const int item_width = dip(i == 0 ? 128 : 96);
+        const int item_width = (std::min)(slot, dip(i == 0 ? 128 : 96));
         MoveWindow(dialog.formats[i], x, dip(182), item_width, dip(24), TRUE);
-        x += item_width + dip(12);
+        x += item_width + gap;
     }
     MoveWindow(dialog.hint, margin, dip(214), width, dip(44), TRUE);
     MoveWindow(dialog.status, margin, dip(266), width, (std::max)(1, button_top - dip(276)), TRUE);
@@ -191,7 +201,7 @@ void FinishJob(HWND hwnd, Dialog& dialog) {
 
 void BeginConversion(HWND hwnd, Dialog& dialog) {
     if (dialog.running || dialog.finished || dialog.job || dialog.paths.empty()) return;
-    const auto format = dialog.format_values[static_cast<size_t>(SelectedFormat(dialog))];
+    const auto format = dialog.format_values[static_cast<size_t>(SelectedFormat(dialog))].value;
     auto job = std::make_shared<ConvertJob>();
     dialog.job = job;
     dialog.running = true;
@@ -312,13 +322,9 @@ void OpenImageConversion(AppState& state) {
     auto paths = SelectedImagePaths(state);
     if (paths.empty()) return;
 
-    std::vector<office::ImageOutputFormat> formats;
-    if (office::ImageOutputAvailable(office::ImageOutputFormat::Png))
-        formats.push_back(office::ImageOutputFormat::Png);
-    if (office::ImageOutputAvailable(office::ImageOutputFormat::Jpeg))
-        formats.push_back(office::ImageOutputFormat::Jpeg);
-    if (office::ImageOutputAvailable(office::ImageOutputFormat::Webp))
-        formats.push_back(office::ImageOutputFormat::Webp);
+    std::vector<FormatOption> formats;
+    for (const auto& option : kFormats)
+        if (office::ImageOutputAvailable(option.value)) formats.push_back(option);
     if (formats.empty()) return;
 
     static const ATOM dialog_class = [] {
@@ -362,12 +368,7 @@ void OpenImageConversion(AppState& state) {
     dialog->format_label = CreateControl(hwnd, L"STATIC",
         l10n::Get(StringId::OfficeImageConvertFormat), SS_LEFT);
     for (int i = 0; i < dialog->format_count; ++i) {
-        const int format = static_cast<int>(dialog->format_values[static_cast<size_t>(i)]);
-        const StringId name = format == static_cast<int>(office::ImageOutputFormat::Jpeg)
-            ? StringId::OfficeImageConvertJpeg
-            : format == static_cast<int>(office::ImageOutputFormat::Webp)
-                ? StringId::OfficeImageConvertWebp : StringId::OfficeImageConvertPng;
-        dialog->formats[i] = CreateControl(hwnd, L"BUTTON", l10n::Get(name),
+        dialog->formats[i] = CreateControl(hwnd, L"BUTTON", l10n::Get(dialog->format_values[i].label),
             WS_TABSTOP | BS_AUTORADIOBUTTON | (i == 0 ? WS_GROUP : 0), kFormatBase + i);
         if (dialog->formats[i])
             SendMessageW(dialog->formats[i], BM_SETCHECK, i == 0 ? BST_CHECKED : BST_UNCHECKED, 0);

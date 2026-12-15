@@ -7037,16 +7037,19 @@ void TestQuickAccess() {
               default_order[1] == static_cast<int>(SidebarSectionId::Starred) &&
               default_order.back() == static_cast<int>(SidebarSectionId::Networks),
               L"sidebar sections: OneDrive leads and network locations close the pane");
-        const auto messy = NormalizeSidebarOrder({ 5, 5, 99, static_cast<int>(SidebarSectionId::Tags) });
+        const auto messy = NormalizeSidebarOrder({ 5, 5, 8, 99, static_cast<int>(SidebarSectionId::Tags) });
         std::vector<int> unique_ids = messy;
         std::sort(unique_ids.begin(), unique_ids.end());
         unique_ids.erase(std::unique(unique_ids.begin(), unique_ids.end()), unique_ids.end());
-        Check(messy.size() == static_cast<size_t>(kSidebarSectionCount) &&
+        Check(messy.size() == default_order.size() &&
               messy[0] == 5 && messy[1] == static_cast<int>(SidebarSectionId::Tags) &&
               unique_ids.size() == messy.size(),
               L"sidebar sections: order sanitizes duplicates and unknown ids");
-        Check(NormalizeSidebarOrder({}).size() == static_cast<size_t>(kSidebarSectionCount),
+        Check(NormalizeSidebarOrder({}).size() == default_order.size(),
               L"sidebar sections: an empty order falls back to the default");
+        Check(!IsSidebarSectionAvailable(8) && static_cast<int>(SidebarSectionId::SystemTools) == 9 &&
+              std::find(messy.begin(), messy.end(), 8) == messy.end(),
+              L"sidebar sections: retired id stays absent without renumbering system tools");
         // Pinned folders reorder by dragging; unknown paths and no-ops are safe.
         {
             PlacesCatalog pins;
@@ -7159,7 +7162,6 @@ void TestQuickAccess() {
             static_cast<int>(SidebarSectionId::Cloud),
             static_cast<int>(SidebarSectionId::Workspaces),
             static_cast<int>(SidebarSectionId::Starred),
-            static_cast<int>(SidebarSectionId::Todo),
             static_cast<int>(SidebarSectionId::SystemTools),
             static_cast<int>(SidebarSectionId::QuickAccess),
             static_cast<int>(SidebarSectionId::SavedSearches),

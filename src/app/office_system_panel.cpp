@@ -2,16 +2,10 @@
 #include "app_internal.h"
 #include "office_associations.h"
 #include "office_cleanup.h"
-#include "office_firewall.h"
 #include "office_memory.h"
-#include "office_popup.h"
-#include "office_startup.h"
-#include "office_startup_extra.h"
-#include "office_update.h"
 #include "session.h"
 #include "../common/localization.h"
 #include <commctrl.h>
-#include <commdlg.h>
 #include <shellapi.h>
 #include <shlobj.h>
 #include <algorithm>
@@ -21,7 +15,6 @@
 #include <cmath>
 #include <functional>
 #include <memory>
-#include <mutex>
 #include <string>
 #include <thread>
 #include <vector>
@@ -32,10 +25,8 @@ using I = l10n::StringId;
 constexpr wchar_t kClass[] = L"Pulse.OfficeSystemTools";
 constexpr UINT_PTR kTimer = 17421;
 constexpr int kButtonBase = 501, kList = 601, kInput = 602;
-enum class Mode { Startup, Memory, Cleanup, Firewall, Update, DefaultApps, Popup };
-enum class Work { None, StartupList, StartupChange, MemoryRead, MemoryTrim, CleanupScan, CleanupDelete,
-                  FirewallList, FirewallRead, FirewallChange, UpdateRead, UpdateChange, Association, EmptyRecycle, PopupWindows,
-                  PopupRules, PopupChange };
+enum class Mode { Memory, Cleanup, DefaultApps };
+enum class Work { None, MemoryRead, MemoryTrim, CleanupScan, CleanupDelete, Association, EmptyRecycle };
 struct Row { std::wstring name, status, location; };
 struct Job {
     std::atomic_bool done{false}, cancel{false};
@@ -43,74 +34,29 @@ struct Job {
     DWORD error = ERROR_SUCCESS;
     HRESULT hr = S_OK;
     std::wstring message;
-    StartupList startup;
-    StartupExtraList startup_extra;
     MemoryStatus memory;
     MemoryTrimResult trimmed;
     CleanupScan scan;
     CleanupResult cleaned;
-    std::array<FirewallRuleState, 2> firewall{};
-    std::array<HRESULT, 2> firewall_read{S_OK, S_OK};
-    std::vector<FirewallRuleEntry> firewall_entries;
-    std::vector<FirewallRuleIssue> firewall_issues;
-    UpdateServiceState update;
     FileAssociations associations;
-    std::vector<PopupWindow> windows;
-    std::vector<PopupRule> rules;
     std::vector<Row> rows;
 };
 struct Panel {
     AppState* state = nullptr;
-    Mode mode = Mode::Startup;
+    Mode mode = Mode::Memory;
     HWND hwnd = nullptr, hint = nullptr, list = nullptr, status = nullptr, input = nullptr;
     HWND combo = nullptr, close = nullptr;
     std::array<HWND, 9> buttons{};
     std::array<I, 9> labels{};
     int button_count = 0;
     float scale = 1.0f;
-    bool closing = false, popup_rules = false, firewall_list = false;
+    bool closing = false;
     std::shared_ptr<Job> job;
-    StartupList startup;
-    StartupExtraList startup_extra;
-    std::array<FirewallRuleState, 2> firewall{};
-    std::array<HRESULT, 2> firewall_read{E_PENDING, E_PENDING};
-    std::vector<FirewallRuleEntry> firewall_entries;
-    UpdateServiceState update;
     CleanupScan scan;
     std::vector<std::wstring> cleanup_roots;
-    std::wstring app_path;
-    std::vector<PopupWindow> windows;
-    std::vector<PopupRule> rules;
     std::vector<Row> rows;
 };
 
-std::mutex popup_mutex;
-std::shared_ptr<PopupMonitor> popup_monitor;
-bool popup_stopping = false;
-std::shared_ptr<PopupMonitor> Monitor(bool isolated) {
-    const std::lock_guard lock(popup_mutex);
-    if (popup_stopping) return {};
-    if (!popup_monitor) {
-        std::wstring dir;
-        if (isolated) {
-            wchar_t test[32768]{};
-            const DWORD n = GetEnvironmentVariableW(L"PULSE_TEST_DATA_DIR", test, ARRAYSIZE(test));
-            if (!n || n >= ARRAYSIZE(test) || n < 4 || test[1] != L':' ||
-                (test[2] != L'\\' && test[2] != L'/')) return {};
-            dir.assign(test, n);
-        } else dir = app::GetPulseDataDir();
-        if (dir.empty()) return {};
-        popup_monitor = std::make_shared<PopupMonitor>(dir + L"\\popup-rules.json", !isolated);
-    }
-    return popup_monitor;
-}
-HRESULT StartMonitor(const std::shared_ptr<PopupMonitor>& monitor) {
-    if (!monitor) return E_FAIL;
-    const std::lock_guard lock(popup_mutex);
-    if (popup_stopping) return HRESULT_FROM_WIN32(ERROR_CANCELLED);
-    const HRESULT result = monitor->Start();
-    return result == S_FALSE ? S_OK : result;
-}
 std::wstring ErrorText(DWORD error) {
     wchar_t buffer[1024]{};
     const DWORD length = FormatMessageW(FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_IGNORE_INSERTS,
@@ -152,20 +98,6 @@ void Place(Panel& p) {
             buttons_y + (i / 4) * px(36), button_width, px(28), TRUE);
     MoveWindow(p.close, margin, static_cast<int>(bounds.bottom) - px(34), button_width, px(28), TRUE);
 }
-std::wstring SourceLabel(StartupSource source) {
-    switch (source) {
-    case StartupSource::UserRun: return L"HKCU Run";
-    case StartupSource::MachineRun: return L"HKLM Run";
-    case StartupSource::MachineRun32: return L"HKLM Run (32-bit)";
-    case StartupSource::UserFolder: return L"Startup";
-    case StartupSource::MachineFolder: return L"Startup (all users)";
-    }
-    return {};
-}
-std::wstring StateLabel(StartupState state) {
-    return l10n::Get(state == StartupState::Enabled ? I::OfficeSysEnabled
-        : state == StartupState::Disabled ? I::OfficeSysDisabled : I::OfficeSysUnknown);
-}
 void SetButtonsEnabled(Panel& p, bool enabled) {
     for (int i = 0; i < p.button_count; ++i) EnableWindow(p.buttons[static_cast<size_t>(i)], enabled);
     EnableWindow(p.input, enabled);
@@ -204,50 +136,26 @@ std::wstring FormatMemory(const MemoryStatus& status) {
         static_cast<unsigned long long>(status.available / 1048576), status.load);
     return text;
 }
-std::wstring FirewallLabel(const FirewallRuleState& rule) {
-    if (!rule.exists) return l10n::Get(I::OfficeSysFirewallNone);
-    auto value = l10n::Get(rule.action == FirewallAction::Allow ? I::OfficeSysAllow : I::OfficeSysBlock);
-    if (!rule.enabled) value += L" · " + l10n::Get(I::OfficeSysDisabled);
-    return value;
-}
-
 void Finish(Panel& p) {
     if (!p.job || !p.job->done.load(std::memory_order_acquire)) return;
     KillTimer(p.hwnd, kTimer);
     auto job = std::move(p.job);
     SetButtonsEnabled(p, true);
     if (p.closing) { DestroyWindow(p.hwnd); return; }
-    if (job->work == Work::UpdateRead || job->work == Work::UpdateChange) {
-        p.update = job->update;
-        EnableWindow(p.buttons[2], p.update.has_backup);
-    }
     if (job->error) {
         auto text = ErrorText(job->error);
-        if (job->update.changed) text += L"\r\n" + l10n::Get(I::OfficeSysUpdatePartial);
         Status(p, text);
         return;
     }
     if (FAILED(job->hr)) {
-        auto text = FirewallErrorMessage(job->hr);
+        auto text = ErrorText(HRESULT_FACILITY(job->hr) == FACILITY_WIN32
+            ? HRESULT_CODE(job->hr) : static_cast<DWORD>(job->hr));
         if (job->hr == HRESULT_FROM_WIN32(ERROR_ACCESS_DENIED))
             text += L"\r\n" + l10n::Get(I::OfficeSysAdminRequired);
         Status(p, text);
         return;
     }
     switch (job->work) {
-    case Work::StartupList:
-    case Work::StartupChange:
-        p.startup = std::move(job->startup);
-        p.startup_extra = std::move(job->startup_extra);
-        Populate(p, std::move(job->rows));
-        if (!p.startup.issues.empty())
-            Status(p, l10n::Get(I::OfficeSysPartial) + L"\r\n" + p.startup.issues.front().location +
-                L" · " + ErrorText(static_cast<DWORD>(p.startup.issues.front().error)));
-        else if (!p.startup_extra.issues.empty())
-            Status(p, l10n::Get(I::OfficeSysPartial) + L"\r\n" + p.startup_extra.issues.front().location +
-                L" · " + FirewallErrorMessage(p.startup_extra.issues.front().error));
-        else Status(p, job->message);
-        break;
     case Work::MemoryRead: Status(p, FormatMemory(job->memory)); break;
     case Work::MemoryTrim: {
         wchar_t text[256]{};
@@ -291,126 +199,17 @@ void Finish(Panel& p) {
         Status(p, std::wstring(text) + (detail.empty() ? L"" : L"\r\n" + detail));
         break;
     }
-    case Work::FirewallList:
-        p.firewall_list = true;
-        p.firewall_entries = std::move(job->firewall_entries);
-        Populate(p, std::move(job->rows));
-        Status(p, job->firewall_issues.empty() ? L"" : l10n::Get(I::OfficeSysPartial));
-        break;
-    case Work::FirewallRead:
-    case Work::FirewallChange: {
-        p.firewall_list = false;
-        p.firewall = job->firewall;
-        p.firewall_read = job->firewall_read;
-        const auto label = [&](size_t index) {
-            return FAILED(p.firewall_read[index]) ? FirewallErrorMessage(p.firewall_read[index])
-                : FirewallLabel(p.firewall[index]);
-        };
-        Populate(p, {{l10n::Get(I::OfficeSysInbound), label(0), p.app_path},
-                     {l10n::Get(I::OfficeSysOutbound), label(1), p.app_path}});
-        Status(p, FAILED(p.firewall_read[0]) || FAILED(p.firewall_read[1])
-            ? job->message + L"\r\n" + l10n::Get(I::OfficeSysPartial) : job->message);
-        break;
-    }
-    case Work::UpdateRead:
-    case Work::UpdateChange: {
-        wchar_t text[256]{};
-        const auto start = l10n::Get(job->update.start_type == SERVICE_AUTO_START ? I::OfficeSysUpdateAuto
-            : job->update.start_type == SERVICE_DEMAND_START ? I::OfficeSysUpdateManual
-            : job->update.start_type == SERVICE_DISABLED ? I::OfficeSysDisabled : I::OfficeSysUnknown);
-        const auto running = l10n::Get(job->update.state == SERVICE_RUNNING ? I::OfficeSysUpdateRunning
-            : job->update.state == SERVICE_STOPPED ? I::OfficeSysUpdateStopped : I::OfficeSysUpdatePending);
-        swprintf_s(text, l10n::Get(I::OfficeSysUpdateState).c_str(), start.c_str(), running.c_str());
-        Status(p, std::wstring(text) + (job->message.empty() ? L"" : L"\r\n" + job->message));
-        break;
-    }
     case Work::Association:
         Populate(p, std::move(job->rows));
         Status(p, job->message);
         break;
     case Work::EmptyRecycle: Status(p, l10n::Get(I::OfficeSysSuccess)); break;
-    case Work::PopupWindows:
-        p.popup_rules = false;
-        p.windows = std::move(job->windows);
-        Populate(p, std::move(job->rows));
-        Status(p, job->message);
-        break;
-    case Work::PopupRules:
-    case Work::PopupChange:
-        p.popup_rules = true;
-        p.rules = std::move(job->rules);
-        Populate(p, std::move(job->rows));
-        Status(p, job->message);
-        break;
     case Work::None: break;
-    }
-}
-
-void PopulateStartup(Job& job) {
-    job.startup = ListStartupEntries();
-    for (const auto& entry : job.startup.items)
-        job.rows.push_back({entry.name, StateLabel(entry.state), SourceLabel(entry.source) + L" · " + entry.location});
-    job.startup_extra = ListExtraStartupEntries();
-    for (const auto& entry : job.startup_extra.items)
-        job.rows.push_back({entry.name,
-            l10n::Get(entry.enabled ? I::OfficeSysEnabled : I::OfficeSysDisabled),
-            l10n::Get(entry.source == StartupExtraSource::LogonTask ? I::OfficeSysTask : I::OfficeSysService) +
-                L" · " + entry.location});
-}
-
-void PopulateFirewall(Job& job, const std::wstring& path) {
-    job.firewall_read[0] = ReadFirewallRule(path, FirewallDirection::Inbound, job.firewall[0]);
-    job.firewall_read[1] = ReadFirewallRule(path, FirewallDirection::Outbound, job.firewall[1]);
-}
-
-void ListFirewall(Panel& p) {
-    Start(p, Work::FirewallList, [](Job& job) {
-        job.hr = ListFirewallRules(job.firewall_entries, &job.firewall_issues);
-        if (FAILED(job.hr)) return;
-        for (const auto& entry : job.firewall_entries) {
-            const auto direction = l10n::Get(entry.direction == FirewallDirection::Inbound
-                ? I::OfficeSysInbound : I::OfficeSysOutbound);
-            job.rows.push_back({entry.executable,
-                FAILED(entry.error) ? FirewallErrorMessage(entry.error) : FirewallLabel(entry.state), direction});
-        }
-    });
-}
-
-void PopulatePopupRules(Job& job, const std::shared_ptr<PopupMonitor>& monitor) {
-    job.hr = StartMonitor(monitor);
-    if (FAILED(job.hr)) return;
-    job.rules = monitor->Rules();
-    for (const auto& rule : job.rules) {
-        const auto action = rule.action == PopupAction::Allow ? I::OfficeSysPopupAllow
-            : rule.action == PopupAction::Hide ? I::OfficeSysPopupHide : I::OfficeSysPopupClose;
-        job.rows.push_back({rule.title.empty() ? l10n::Get(I::OfficeSysPopupNoTitle) : rule.title,
-            l10n::Get(action) + L" · " + l10n::Get(rule.enabled ? I::OfficeSysEnabled : I::OfficeSysDisabled),
-            rule.executable});
-    }
-}
-
-void RefreshPopup(Panel& p, bool rules) {
-    const auto monitor = Monitor(p.state->isolatedTest);
-    if (rules) {
-        Start(p, Work::PopupRules, [monitor](Job& job) { PopulatePopupRules(job, monitor); });
-    } else {
-        Start(p, Work::PopupWindows, [monitor](Job& job) {
-            job.hr = StartMonitor(monitor);
-            if (FAILED(job.hr)) return;
-            job.hr = ListPopupWindows(job.windows);
-            if (FAILED(job.hr)) return;
-            for (const auto& window : job.windows)
-                job.rows.push_back({window.title.empty() ? l10n::Get(I::OfficeSysPopupNoTitle) : window.title,
-                    window.class_name, window.executable});
-        });
     }
 }
 
 void Refresh(Panel& p) {
     switch (p.mode) {
-    case Mode::Startup:
-        Start(p, Work::StartupList, [](Job& job) { PopulateStartup(job); });
-        break;
     case Mode::Memory:
         Start(p, Work::MemoryRead, [](Job& job) {
             if (!ReadMemoryStatus(job.memory)) job.error = GetLastError();
@@ -434,18 +233,6 @@ void Refresh(Panel& p) {
         });
         break;
     }
-    case Mode::Firewall:
-        if (!p.app_path.empty()) {
-            const auto path = p.app_path;
-            Start(p, Work::FirewallRead, [path](Job& job) { PopulateFirewall(job, path); });
-        } else ListFirewall(p);
-        break;
-    case Mode::Update:
-        Start(p, Work::UpdateRead, [](Job& job) {
-            job.update = QueryUpdateService();
-            job.error = job.update.error;
-        });
-        break;
     case Mode::DefaultApps: {
         const auto extension = ReadText(p.input);
         if (extension.empty()) return;
@@ -456,88 +243,32 @@ void Refresh(Panel& p) {
             const auto& current = job.associations.default_app;
             job.rows.push_back({current.display_name.empty() ? current.id : current.display_name,
                 l10n::Get(I::OpenInDefaultApp), current.executable.empty() ? current.app_user_model_id : current.executable});
-            for (const auto& item : job.associations.apps)
+            for (const auto& item : job.associations.apps) {
+                std::wstring mark = item.recommended ? L"★" : L"";
+                if (IsMissingAssociationExecutable(item.executable)) {
+                    if (!mark.empty()) mark += L" · ";
+                    mark += l10n::Get(I::OfficeSysAssociationMissing);
+                }
                 job.rows.push_back({item.display_name.empty() ? item.id : item.display_name,
-                    item.recommended ? L"★" : L"", item.executable.empty() ? item.app_user_model_id : item.executable});
+                    std::move(mark), item.executable.empty() ? item.app_user_model_id : item.executable});
+            }
             if (FAILED(job.associations.handlers_error) || FAILED(current.error))
                 job.message = l10n::Get(I::OfficeSysPartial);
         });
         break;
     }
-    case Mode::Popup: {
-        RefreshPopup(p, p.popup_rules);
-        break;
     }
-    }
-}
-
-int Selected(const Panel& p) { return ListView_GetNextItem(p.list, -1, LVNI_SELECTED); }
-
-void ChooseProgram(Panel& p) {
-    std::wstring path(32768, L'\0');
-    OPENFILENAMEW dialog{};
-    dialog.lStructSize = sizeof(dialog);
-    dialog.hwndOwner = p.hwnd;
-    dialog.lpstrFilter = L"Programs (*.exe)\0*.exe\0\0";
-    dialog.lpstrFile = path.data();
-    dialog.nMaxFile = static_cast<DWORD>(path.size());
-    dialog.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
-    if (!GetOpenFileNameW(&dialog)) return;
-    path.resize(wcslen(path.c_str()));
-    p.app_path = std::move(path);
-    p.firewall_list = false;
-    p.firewall = {};
-    p.firewall_read = {E_PENDING, E_PENDING};
-    Populate(p, {});
-    SetWindowTextW(p.input, p.app_path.c_str());
-    Refresh(p);
 }
 
 void Action(Panel& p, int index) {
     if (p.job || index < 0 || index >= p.button_count) return;
-    const bool changes_system =
-        (p.mode == Mode::Startup && index > 0) || (p.mode == Mode::Memory && index > 0) ||
-        (p.mode == Mode::Cleanup) || (p.mode == Mode::Firewall && index > 0 && index != 8) ||
-        (p.mode == Mode::Update && index > 0) || (p.mode == Mode::Popup && index >= 2) ||
-        (p.mode == Mode::DefaultApps && index > 0);
+    const bool changes_system = (p.mode == Mode::Memory && index > 0) ||
+        p.mode == Mode::Cleanup || (p.mode == Mode::DefaultApps && index > 0);
     if (p.state->isolatedTest && changes_system) {
         Status(p, l10n::Get(I::OfficeSysIsolatedBlocked));
         return;
     }
-    if (p.mode == Mode::Startup) {
-        if (index == 0) { Refresh(p); return; }
-        if (index == 3) {
-            SHELLEXECUTEINFOW info{};
-            info.cbSize = sizeof(info);
-            info.fMask = SEE_MASK_FLAG_NO_UI | SEE_MASK_NOASYNC;
-            info.hwnd = p.hwnd;
-            info.lpVerb = L"open";
-            info.lpFile = L"ms-settings:startupapps";
-            info.nShow = SW_SHOWNORMAL;
-            if (!ShellExecuteExW(&info)) Status(p, ErrorText(GetLastError()));
-            return;
-        }
-        const int row = Selected(p);
-        if (row < 0 || static_cast<size_t>(row) >= p.rows.size()) {
-            Status(p, l10n::Get(I::OfficeSysSelectRow)); return;
-        }
-        if (static_cast<size_t>(row) < p.startup.items.size()) {
-            const auto item = p.startup.items[static_cast<size_t>(row)];
-            if (item.state == StartupState::Unknown) { Status(p, l10n::Get(I::OfficeSysUnknown)); return; }
-            Start(p, Work::StartupChange, [item, enable = index == 1](Job& job) {
-                job.error = static_cast<DWORD>(SetStartupEnabled(item, enable));
-                if (!job.error) { PopulateStartup(job); job.message = l10n::Get(I::OfficeSysSuccess); }
-            });
-        } else {
-            const auto extra = static_cast<size_t>(row) - p.startup.items.size();
-            if (extra >= p.startup_extra.items.size()) return;
-            const auto item = p.startup_extra.items[extra];
-            Start(p, Work::StartupChange, [item, enable = index == 1](Job& job) {
-                job.hr = SetExtraStartupEnabled(item, enable);
-                if (SUCCEEDED(job.hr)) { PopulateStartup(job); job.message = l10n::Get(I::OfficeSysSuccess); }
-            });
-        }
-    } else if (p.mode == Mode::Memory) {
+    if (p.mode == Mode::Memory) {
         if (index == 0) { Refresh(p); return; }
         Start(p, Work::MemoryTrim, [](Job& job) {
             job.trimmed = TrimUserWorkingSets();
@@ -572,68 +303,12 @@ void Action(Panel& p, int index) {
             job.cleaned = CleanCleanupSelection(scan, selected, &job.cancel);
             job.error = job.cleaned.error;
         });
-    } else if (p.mode == Mode::Firewall) {
-        if (index == 0) { ChooseProgram(p); return; }
-        if (index == 8) { ListFirewall(p); return; }
-        if (p.firewall_list) { Status(p, l10n::Get(I::OfficeSysFirewallOpenRow)); return; }
-        if (p.app_path.empty()) { Status(p, l10n::Get(I::OfficeSysChooseApp)); return; }
-        const int selected = index == 7 ? Selected(p) : -1;
-        if (index == 7 && (selected < 0 || selected > 1 ||
-            FAILED(p.firewall_read[static_cast<size_t>(selected)]) ||
-            !p.firewall[static_cast<size_t>(selected)].exists)) {
-            Status(p, l10n::Get(I::OfficeSysSelectRow));
-            return;
-        }
-        const bool enable = selected >= 0 && !p.firewall[static_cast<size_t>(selected)].enabled;
-        const auto path = p.app_path;
-        Start(p, Work::FirewallChange, [path, index, selected, enable](Job& job) {
-            const auto direction = index == 7 ? (selected == 0 ? FirewallDirection::Inbound : FirewallDirection::Outbound)
-                : index <= 3 ? FirewallDirection::Inbound : FirewallDirection::Outbound;
-            if (index == 3 || index == 6) job.hr = RemoveFirewallRule(path, direction);
-            else if (index == 7) job.hr = SetFirewallRuleEnabled(path, direction, enable);
-            else job.hr = SetFirewallRule(path, direction,
-                index == 1 || index == 4 ? FirewallAction::Allow : FirewallAction::Block);
-            if (SUCCEEDED(job.hr)) { PopulateFirewall(job, path); job.message = l10n::Get(I::OfficeSysSuccess); }
-        });
-    } else if (p.mode == Mode::Update) {
-        if (index == 0) { Refresh(p); return; }
-        if (index == 1 && MessageBoxW(p.hwnd, l10n::Get(I::OfficeSysUpdateConfirm).c_str(),
-            l10n::Get(I::OfficeSystemUpdate).c_str(), MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2) != IDYES) return;
-        Start(p, Work::UpdateChange, [index](Job& job) {
-            job.update = index == 1 ? DisableUpdateService() : RestoreUpdateService();
-            job.error = job.update.error;
-            if (!job.error) job.message = l10n::Get(I::OfficeSysSuccess);
-        });
     } else if (p.mode == Mode::DefaultApps) {
         if (index == 0) Refresh(p);
         else {
             const HRESULT result = OpenDefaultAppsSettings(p.hwnd);
-            if (FAILED(result)) Status(p, FirewallErrorMessage(result));
-        }
-    } else if (p.mode == Mode::Popup) {
-        if (index <= 1) { RefreshPopup(p, index == 1); return; }
-        const int row = Selected(p);
-        if (row < 0) { Status(p, l10n::Get(I::OfficeSysSelectRow)); return; }
-        const auto monitor = Monitor(p.state->isolatedTest);
-        if (!p.popup_rules && index >= 2 && index <= 4 && static_cast<size_t>(row) < p.windows.size()) {
-            const auto window = p.windows[static_cast<size_t>(row)];
-            const auto action = index == 2 ? PopupAction::Allow : index == 3 ? PopupAction::Hide : PopupAction::Close;
-            Start(p, Work::PopupChange, [monitor, window, action](Job& job) {
-                job.hr = StartMonitor(monitor);
-                if (SUCCEEDED(job.hr)) {
-                    uint32_t id = 0;
-                    job.hr = monitor->AddRule(window, action, id);
-                }
-                if (SUCCEEDED(job.hr)) { PopulatePopupRules(job, monitor); job.message = l10n::Get(I::OfficeSysSuccess); }
-            });
-        } else if (p.popup_rules && index >= 5 && static_cast<size_t>(row) < p.rules.size()) {
-            const uint32_t id = p.rules[static_cast<size_t>(row)].id;
-            Start(p, Work::PopupChange, [monitor, id, index](Job& job) {
-                job.hr = StartMonitor(monitor);
-                if (SUCCEEDED(job.hr)) job.hr = index == 7 ? monitor->RemoveRule(id)
-                    : monitor->SetRuleEnabled(id, index == 5);
-                if (SUCCEEDED(job.hr)) { PopulatePopupRules(job, monitor); job.message = l10n::Get(I::OfficeSysSuccess); }
-            });
+            if (FAILED(result)) Status(p, ErrorText(HRESULT_FACILITY(result) == FACILITY_WIN32
+                ? HRESULT_CODE(result) : static_cast<DWORD>(result)));
         }
     }
 }
@@ -654,20 +329,6 @@ LRESULT CALLBACK PanelProc(HWND hwnd, UINT message, WPARAM wp, LPARAM lp) {
         break;
     case WM_NOTIFY: {
         const auto* header = reinterpret_cast<NMHDR*>(lp);
-        if (header && header->hwndFrom == panel->list && header->code == NM_DBLCLK &&
-            panel->mode == Mode::Firewall && panel->firewall_list && !panel->job) {
-            const int row = Selected(*panel);
-            if (row >= 0 && static_cast<size_t>(row) < panel->firewall_entries.size()) {
-                panel->app_path = panel->firewall_entries[static_cast<size_t>(row)].executable;
-                panel->firewall_list = false;
-                panel->firewall = {};
-                panel->firewall_read = {E_PENDING, E_PENDING};
-                SetWindowTextW(panel->input, panel->app_path.c_str());
-                Populate(*panel, {});
-                Refresh(*panel);
-            }
-            return 0;
-        }
         if (header && header->hwndFrom == panel->list && header->code == LVN_GETDISPINFOW) {
             auto* info = reinterpret_cast<NMLVDISPINFOW*>(lp);
             if ((info->item.mask & LVIF_TEXT) && info->item.iItem >= 0 &&
@@ -700,9 +361,7 @@ LRESULT CALLBACK PanelProc(HWND hwnd, UINT message, WPARAM wp, LPARAM lp) {
         if (panel->job) {
             panel->job->cancel.store(true, std::memory_order_relaxed);
             const auto work = panel->job->work;
-            const bool read_only = work == Work::StartupList || work == Work::MemoryRead ||
-                work == Work::CleanupScan || work == Work::FirewallList || work == Work::FirewallRead || work == Work::UpdateRead ||
-                work == Work::Association || work == Work::PopupWindows || work == Work::PopupRules;
+            const bool read_only = work == Work::MemoryRead || work == Work::CleanupScan || work == Work::Association;
             if (read_only) DestroyWindow(hwnd);
             else { panel->closing = true; EnableWindow(panel->close, FALSE); }
         } else DestroyWindow(hwnd);
@@ -735,6 +394,9 @@ void CleanupRoots(Panel& p) {
         AddCleanupRoot(p, I::OfficeSysCleanupShader, local + L"\\D3DSCache");
         AddCleanupRoot(p, I::OfficeSysCleanupEdge, local + L"\\Microsoft\\Edge\\User Data\\Default\\Cache\\Cache_Data");
         AddCleanupRoot(p, I::OfficeSysCleanupChrome, local + L"\\Google\\Chrome\\User Data\\Default\\Cache\\Cache_Data");
+        AddCleanupRoot(p, I::OfficeSysCleanupNpm, local + kNpmCacheSuffix);
+        AddCleanupRoot(p, I::OfficeSysCleanupPnpm, local + kPnpmCacheSuffix);
+        AddCleanupRoot(p, I::OfficeSysCleanupPip, local + kPipCacheSuffix);
     }
     const DWORD n = GetWindowsDirectoryW(path, ARRAYSIZE(path));
     if (n && n < ARRAYSIZE(path)) {
@@ -752,77 +414,40 @@ void Configure(Panel& p) {
         std::copy(values.begin(), values.end(), p.labels.begin());
     };
     switch (p.mode) {
-    case Mode::Startup: buttons({I::Refresh, I::OfficeSysEnable, I::OfficeSysDisable, I::OfficeSysStartupSettings}); break;
     case Mode::Memory: buttons({I::Refresh, I::OfficeSysMemoryRun}); break;
     case Mode::Cleanup: buttons({I::OfficeSysCleanupScan, I::OfficeSysCleanupRun, I::OfficeSysEmptyRecycle}); break;
-    case Mode::Firewall: buttons({I::OfficeSysChooseApp, I::OfficeSysAllowIn, I::OfficeSysBlockIn,
-        I::OfficeSysRemoveIn, I::OfficeSysAllowOut, I::OfficeSysBlockOut, I::OfficeSysRemoveOut,
-        I::OfficeSysFirewallToggle, I::OfficeSysFirewallList}); break;
-    case Mode::Update: buttons({I::Refresh, I::OfficeSysUpdateDisable, I::OfficeSysUpdateRestore}); break;
     case Mode::DefaultApps: buttons({I::OfficeSysDefaultQuery, I::OfficeSysDefaultOpen}); break;
-    case Mode::Popup: buttons({I::OfficeSysPopupWindows, I::OfficeSysPopupRules, I::OfficeSysPopupAllow,
-        I::OfficeSysPopupHide, I::OfficeSysPopupClose, I::OfficeSysEnable, I::OfficeSysDisable,
-        I::OfficeSysPopupRemove}); break;
     }
 }
 
 I Title(Mode mode) {
     switch (mode) {
-    case Mode::Startup: return I::OfficeSystemStartup;
     case Mode::Memory: return I::OfficeSystemMemory;
     case Mode::Cleanup: return I::OfficeSystemCleanup;
-    case Mode::Firewall: return I::OfficeSystemFirewall;
-    case Mode::Update: return I::OfficeSystemUpdate;
     case Mode::DefaultApps: return I::OfficeSystemDefaultApps;
-    case Mode::Popup: return I::OfficeSystemPopup;
     }
     return I::OfficeSystemTools;
 }
 
 I Hint(Mode mode) {
     switch (mode) {
-    case Mode::Startup: return I::OfficeSysStartupHint;
     case Mode::Memory: return I::OfficeSysMemoryHint;
     case Mode::Cleanup: return I::OfficeSysCleanupHint;
-    case Mode::Firewall: return I::OfficeSysFirewallHint;
-    case Mode::Update: return I::OfficeSysUpdateHint;
     case Mode::DefaultApps: return I::OfficeSysDefaultHint;
-    case Mode::Popup: return I::OfficeSysPopupHint;
     }
     return I::OfficeSystemTools;
 }
 
 } // namespace
 
-void StartPopupMonitoring(bool isolated) {
-    auto monitor = Monitor(isolated);
-    if (!monitor) return;
-    try { std::thread([monitor] { (void)StartMonitor(monitor); }).detach(); }
-    catch (...) {}
-}
-
-void StopPopupMonitoring() {
-    std::shared_ptr<PopupMonitor> monitor;
-    {
-        const std::lock_guard lock(popup_mutex);
-        popup_stopping = true;
-        monitor = popup_monitor;
-    }
-    if (monitor) monitor->Stop();
-}
-
 void ShowSystemPanel(AppState& state, const std::wstring& tool) {
     Panel panel;
     panel.state = &state;
     const HWND owner_window = state.hwnd;
     panel.scale = state.scale > 0 ? state.scale : 1.0f;
-    if (tool == L"startup") panel.mode = Mode::Startup;
-    else if (tool == L"memory") panel.mode = Mode::Memory;
+    if (tool == L"memory") panel.mode = Mode::Memory;
     else if (tool == L"cleanup") panel.mode = Mode::Cleanup;
-    else if (tool == L"firewall") panel.mode = Mode::Firewall;
-    else if (tool == L"update") panel.mode = Mode::Update;
     else if (tool == L"default-apps" || tool == L"open-with") panel.mode = Mode::DefaultApps;
-    else if (tool == L"popup") panel.mode = Mode::Popup;
     else return;
     Configure(panel);
     static const ATOM type = [] {
@@ -870,11 +495,9 @@ void ShowSystemPanel(AppState& state, const std::wstring& tool) {
         col.cx = static_cast<int>(std::lround(widths[i] * panel.scale));
         ListView_InsertColumn(panel.list, static_cast<int>(i), &col);
     }
-    ShowWindow(panel.input, panel.mode == Mode::DefaultApps || panel.mode == Mode::Firewall ? SW_SHOW : SW_HIDE);
+    ShowWindow(panel.input, panel.mode == Mode::DefaultApps ? SW_SHOW : SW_HIDE);
     ShowWindow(panel.combo, panel.mode == Mode::Cleanup ? SW_SHOW : SW_HIDE);
-    if (panel.mode == Mode::Firewall) SendMessageW(panel.input, EM_SETREADONLY, TRUE, 0);
     if (panel.mode == Mode::DefaultApps) SetWindowTextW(panel.input, L".txt");
-    if (panel.mode == Mode::Update) EnableWindow(panel.buttons[2], FALSE);
     if (panel.mode == Mode::Cleanup) CleanupRoots(panel);
     SetWindowLongPtrW(panel.hwnd, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(&panel));
     Place(panel);

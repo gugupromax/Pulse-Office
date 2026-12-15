@@ -8,6 +8,7 @@ inline constexpr uint64_t kMaximumFileBytes = 512ull * 1024 * 1024;
 inline constexpr uint32_t kMaximumTextChars = 8u * 1024 * 1024;
 inline constexpr uint32_t kTimeoutMs = 30000;
 inline constexpr uint32_t kIdleMs = 30000;
+inline constexpr uint32_t kExportPdfText = 4;
 inline constexpr uint64_t kMemoryBytes = 256ull * 1024 * 1024;
 inline constexpr uint64_t kRetirePrivateBytes = kMemoryBytes * 3 / 4;
 inline constexpr DWORD kPdfiumOomExitCode = 0xe0000008;

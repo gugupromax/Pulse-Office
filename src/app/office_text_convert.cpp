@@ -417,7 +417,8 @@ TextConversionResult ConvertTextFile(std::wstring_view source_path, TextEncoding
 }
 
 SiblingOutputResult PublishSiblingOutput(std::wstring_view source_path, std::wstring_view output_name,
-                                         std::span<const uint8_t> contents, const std::atomic_bool* cancel) {
+                                         std::span<const uint8_t> contents, const std::atomic_bool* cancel,
+                                         const extensions::transfer_plan::ObjectIdentity* expected_parent) {
     SiblingOutputResult result;
     std::wstring path(source_path);
     std::replace(path.begin(), path.end(), L'/', L'\\');
@@ -435,6 +436,11 @@ SiblingOutputResult PublishSiblingOutput(std::wstring_view source_path, std::wst
     if (!native.create || !native.set || !native.error) { result.error = ERROR_NOT_SUPPORTED; return result; }
     auto inspected = transfer::CaptureTarget(parent, cancelled);
     if (!inspected) { result.error = inspected.error; return result; }
+    const auto& identity = inspected.value->snapshot.identity;
+    if (expected_parent && (expected_parent->volume != identity.volume || expected_parent->file_id != identity.file_id)) {
+        result.error = ERROR_FILE_INVALID;
+        return result;
+    }
     inspected.value->handles.Reset();
     auto directory = transfer::AcquireTransferTarget(inspected.value->snapshot, cancelled);
     if (!directory) { result.error = directory.error; return result; }

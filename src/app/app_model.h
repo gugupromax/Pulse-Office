@@ -782,12 +782,16 @@ enum class SidebarSectionId : int {
     Networks,
     Cloud,   // OneDrive accounts; leads the pane, the way Explorer shows them.
     Starred, // Starred items: a section of their own, next to quick access.
-    Todo,    // Local to-do list (office_todo.cpp): rows of its own.
-    SystemTools,
+    // Slot 8 is retired; persisted section masks must keep their original ids.
+    SystemTools = 9,
     Count,
 };
 
 inline constexpr int kSidebarSectionCount = static_cast<int>(SidebarSectionId::Count);
+
+constexpr bool IsSidebarSectionAvailable(int id) {
+    return id >= 0 && id < kSidebarSectionCount && id != 8;
+}
 
 // Sections whose rows are the section itself: they render without a header and
 // cannot be folded as a whole. Single source of truth — the view-model builder
@@ -811,8 +815,6 @@ struct SidebarModel {
     std::vector<SidebarEntry> drives;
     std::vector<SidebarEntry> cloud;   // OneDrive accounts (empty while signed out)
     std::vector<SidebarEntry> starred; // the "starred items" root row
-    std::vector<SidebarEntry> todo;    // to-do rows (office::SyncTodoSidebar)
-    int todo_open_count = 0;           // open items, badged on the rail
     std::vector<SidebarEntry> devices; // phones after the drives (SyncDeviceSidebar)
 };
 

@@ -68,6 +68,7 @@ struct Api {
     PDF_FUNCTION(FPDF_InitLibraryWithConfig); PDF_FUNCTION(FPDF_DestroyLibrary);
     PDF_FUNCTION(FPDF_LoadCustomDocument); PDF_FUNCTION(FPDF_CloseDocument);
     PDF_FUNCTION(FPDF_GetLastError); PDF_FUNCTION(FPDF_GetPageCount);
+    PDF_FUNCTION(FPDF_GetSecurityHandlerRevision);
     PDF_FUNCTION(FPDF_LoadPage); PDF_FUNCTION(FPDF_ClosePage);
     PDF_FUNCTION(FPDFText_LoadPage); PDF_FUNCTION(FPDFText_ClosePage);
     PDF_FUNCTION(FPDFText_CountChars); PDF_FUNCTION(FPDFText_GetUnicode);
@@ -90,6 +91,7 @@ struct Api {
         LOAD_PDF(FPDF_InitLibraryWithConfig); LOAD_PDF(FPDF_DestroyLibrary);
         LOAD_PDF(FPDF_LoadCustomDocument); LOAD_PDF(FPDF_CloseDocument);
         LOAD_PDF(FPDF_GetLastError); LOAD_PDF(FPDF_GetPageCount);
+        LOAD_PDF(FPDF_GetSecurityHandlerRevision);
         LOAD_PDF(FPDF_LoadPage); LOAD_PDF(FPDF_ClosePage);
         LOAD_PDF(FPDFText_LoadPage); LOAD_PDF(FPDFText_ClosePage);
         LOAD_PDF(FPDFText_CountChars); LOAD_PDF(FPDFText_GetUnicode);
@@ -130,10 +132,10 @@ struct Reader {
         return 1;
     }
 };
-HRESULT Error(Api& api) {
+HRESULT Error(Api& api, bool for_export) {
     switch (api.FPDF_GetLastError_fn()) {
-    case FPDF_ERR_PASSWORD: return E_ACCESSDENIED;
-    case FPDF_ERR_SECURITY: return HRESULT_FROM_WIN32(ERROR_NOT_SUPPORTED);
+    case FPDF_ERR_PASSWORD: return for_export ? HRESULT_FROM_WIN32(ERROR_INVALID_PASSWORD) : E_ACCESSDENIED;
+    case FPDF_ERR_SECURITY: return HRESULT_FROM_WIN32(for_export ? ERROR_INVALID_PASSWORD : ERROR_NOT_SUPPORTED);
     case FPDF_ERR_FILE: return HRESULT_FROM_WIN32(ERROR_READ_FAULT);
     default: return HRESULT_FROM_WIN32(ERROR_BAD_FORMAT);
     }
@@ -167,7 +169,7 @@ void AppendPage(std::wstring& output, std::wstring_view page) {
 }
 }
 HRESULT ExtractPdfiumText(HANDLE file, uint64_t bytes, std::wstring& output,
-    std::wstring_view needle, bool case_sensitive, DocumentReadMetrics& metrics) {
+    std::wstring_view needle, bool case_sensitive, DocumentReadMetrics& metrics, bool for_export) {
     output.clear();
     DocumentMetricScope loading(metrics.pdf_load_us);
     static Api api;
@@ -177,15 +179,17 @@ HRESULT ExtractPdfiumText(HANDLE file, uint64_t bytes, std::wstring& output,
     FPDF_FILEACCESS access{static_cast<unsigned long>(bytes), Reader::Read, &reader};
     const auto doc = api.FPDF_LoadCustomDocument_fn(&access, nullptr);
     loading.Finish();
-    if (!doc) return Error(api);
+    if (!doc) return Error(api, for_export);
     struct Document { Api& api; FPDF_DOCUMENT value; ~Document() { api.FPDF_CloseDocument_fn(value); } } owned{api, doc};
+    if (for_export && api.FPDF_GetSecurityHandlerRevision_fn(doc) >= 0)
+        return HRESULT_FROM_WIN32(ERROR_INVALID_PASSWORD);
     const int pages = api.FPDF_GetPageCount_fn(doc);
     if (pages < 0 || pages > 1000000) return HRESULT_FROM_WIN32(ERROR_BAD_FORMAT);
     DocumentLiteralMatch match(needle, case_sensitive);
     for (int page_index = 0; page_index < pages; ++page_index) {
         DocumentMetricScope page_timing(metrics.pdf_page_us);
         const auto page = api.FPDF_LoadPage_fn(doc, page_index);
-        if (!page) return Error(api);
+        if (!page) return Error(api, for_export);
         struct Page { Api& api; FPDF_PAGE value; ~Page() { api.FPDF_ClosePage_fn(value); } } page_owner{api, page};
         const auto text = api.FPDFText_LoadPage_fn(page);
         page_timing.Finish();
@@ -215,9 +219,11 @@ HRESULT ExtractPdfiumText(HANDLE file, uint64_t bytes, std::wstring& output,
             if (FAILED(result)) return result;
         }
         if (separator) output += L'\n';
-        AppendPage(output, page_text);
+        if (for_export) output.append(page_text);
+        else AppendPage(output, page_text);
         if (match.Found(output)) return S_OK;
     }
-    return output.find_first_not_of(L" \t\r\n\0", 0, 5) == std::wstring::npos ? HRESULT_FROM_WIN32(ERROR_NOT_SUPPORTED) : S_OK;
+    return output.find_first_not_of(L" \t\r\n\0", 0, 5) == std::wstring::npos
+        ? HRESULT_FROM_WIN32(for_export ? ERROR_NO_DATA : ERROR_NOT_SUPPORTED) : S_OK;
 }
 }

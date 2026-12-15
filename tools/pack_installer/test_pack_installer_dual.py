@@ -36,7 +36,7 @@ def sources(base):
         names.update(Path(pattern).name for pattern, _ in installer.DEFAULT_LAYOUT
                      if pattern.startswith('{build}/') and not pattern.endswith('/*'))
         for name in names:
-            imports = ['kernel32.dll'] + (['pulse_office_archive.dll'] if name == 'pulse.exe' else [])
+            imports = ['kernel32.dll']
             image(build / name, machine=machine, normal=imports)
         for group in ('LumaText', 'PDFium'):
             folder = build / 'licenses' / group
@@ -112,17 +112,17 @@ class DualDialogPayloadTest(unittest.TestCase):
         metadata.write_bytes(original)
         self.assertEqual(dialog.verify(directory, app_runtime=True)['schema'], 4)
 
-    def test_office_runtime_is_collected_outside_flat_app_runtime(self):
+    def test_retired_office_runtimes_are_not_collected(self):
         build = self.builds['x64']
-        for name in ('program/soffice.com', 'program/soffice.exe', 'license.txt', 'NOTICE'):
-            file = build / 'libreoffice' / name
+        for name in ('libreoffice/program/soffice.com', 'libreoffice/program/soffice.exe',
+                     'ocr-worker/ocr-worker.exe', 'pulse_office_archive.dll'):
+            file = build / name
             file.parent.mkdir(parents=True, exist_ok=True)
-            file.write_bytes(b'isolated runtime fixture')
-        nested, flat = installer.partition_nested_payloads(installer.collect(self.repo, build))
-        names = {name for _, name in nested}
-        self.assertIn('libreoffice/program/soffice.com', names)
-        self.assertIn('libreoffice/license.txt', names)
-        self.assertFalse(any(name.startswith('libreoffice/') for _, name in flat))
+            file.write_bytes(b'isolated retired runtime fixture')
+        names = {name for _, name in installer.collect(self.repo, build)}
+        self.assertNotIn('pulse_office_archive.dll', names)
+        self.assertFalse(any(name.startswith(('ocr-worker/', 'libreoffice/',
+                                              'licenses/MultiTool-Office/')) for name in names))
     def tearDown(self):
         self.temporary.cleanup()
     def test_app_runtime_only_omits_legacy_dialog_bridge(self):

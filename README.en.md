@@ -143,10 +143,10 @@ A **Windows x64 C++20 source SDK, currently SDK preview 3**, provides interfaces
 
 | Edition | System | Download |
 | --- | --- | --- |
-| Windows Workbench | Windows 10 / Windows 11 x64 | `PulseWorkbench-<version>-workbench.<revision>-windows-x64.zip` |
+| Windows Workbench | Windows 10 / Windows 11 x64 | `PulseSetup-<version>-r<revision>-x64.exe` or `PulseWorkbench-<version>-workbench.<revision>-windows-x64.zip` |
 | Windows 8.1 compatible | Windows 8.1 x64 | `PulseSetup-<version>-win81.exe` |
 
-Get the package for your system from [Releases](https://github.com/jimmgreen/pulse/releases/latest). Extract the Workbench ZIP to run it directly or use the included per-user installation script. Download the new ZIP when updating Workbench. See [Workbench use and build instructions](docs/workbench.md).
+Run the Workbench EXE to install or upgrade Pulse, or extract the ZIP for portable use. See [Workbench use and build instructions](docs/workbench.md).
 
 The Windows 8.1-compatible edition uses its existing installer and signed update manifest. **Update and restart** under About & diagnostics verifies the installer, waits for ongoing tasks, saves the session, then installs and restores your windows. Any required Windows administrator confirmation stays with the user. See [Automatic updates and releases](docs/automatic-updates.md).
 

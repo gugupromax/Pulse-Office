@@ -79,7 +79,7 @@ public:
     bool Read(const std::wstring& path, uint64_t maximum_bytes, std::wstring& output,
               uint64_t& bytes_read, DWORD& error,
               const std::function<bool()>& cancelled, std::wstring_view stop_needle, bool case_sensitive,
-              DocumentReadMetrics* metrics) {
+              DocumentReadMetrics* metrics, bool export_pdf_text = false) {
         DocumentReadMetrics own_metrics;
         struct SaveMetrics {
             DocumentReadMetrics* output;
@@ -118,13 +118,17 @@ public:
             bool source_rejected = false;
             const bool ok = ReadAttempt(path, maximum_bytes, output, bytes_read, error, cancelled,
                 stop_needle, case_sensitive, deadline, attempt ? &initial : nullptr,
-                begun, source_rejected, own_metrics, metrics);
+                begun, source_rejected, own_metrics, metrics, export_pdf_text);
             if (cancelled && cancelled()) {
                 output.clear(); bytes_read = 0; error = ERROR_CANCELLED; Stop(&own_metrics); return false;
             }
             if (ok) {
                 if (attempt) ++own_metrics.fresh_filter_recoveries;
                 return true;
+            }
+            if (export_pdf_text) {
+                if (IsOom(error, own_metrics)) Stop(&own_metrics);
+                return false;
             }
             if (attempt) {
                 if (source_rejected && error != ERROR_TIMEOUT) { ++own_metrics.fresh_filter_skips; error = initial_error; }
@@ -155,13 +159,13 @@ private:
         uint64_t& bytes_read, DWORD& error, const std::function<bool()>& cancelled,
         std::wstring_view stop_needle, bool case_sensitive, ULONGLONG deadline,
         const document::Begin* expected, document::Begin& begun, bool& source_rejected,
-        DocumentReadMetrics& own_metrics, DocumentReadMetrics* metrics) {
+        DocumentReadMetrics& own_metrics, DocumentReadMetrics* metrics, bool export_pdf_text) {
         document::Request request;
         request.path_chars = static_cast<uint32_t>(path.size());
         request.maximum_bytes = (std::min)(maximum_bytes, document::kMaximumFileBytes);
         if (stop_needle.size() > 4096) stop_needle = {};
         request.stop_needle_chars = static_cast<uint32_t>(stop_needle.size());
-        request.flags = case_sensitive ? 1u : 0u;
+        request.flags = (case_sensitive ? 1u : 0u) | (export_pdf_text ? document::kExportPdfText : 0u);
         if (expected) {
             request.flags |= 2;
             request.expected_version = expected->version; request.expected_config = expected->config_mode;
@@ -554,5 +558,19 @@ bool ReadSearchableDocument(const std::wstring& path, uint64_t maximum_bytes,
     if (!worker.Read(path, maximum_bytes, output, bytes_read, code, cancelled, stop_needle, case_sensitive, metrics)) return fail(code);
     if (error) *error = ERROR_SUCCESS;
     return true;
+}
+bool ReadPdfTextForExport(const std::wstring& path, std::wstring& output, DWORD& error,
+                          const std::function<bool()>& cancelled) {
+    output.clear();
+    if (path.size() > 32767 || path.find(L'\0') != std::wstring::npos || !Equal(Extension(path), L".pdf")) {
+        error = ERROR_BAD_PATHNAME;
+        return false;
+    }
+    DocumentReadSession session;
+    auto& task = CurrentTaskReader();
+    if (!task.worker) task.worker = std::make_unique<DocumentWorker>();
+    uint64_t bytes_read = 0;
+    return task.worker->Read(path, document::kMaximumFileBytes, output, bytes_read, error, cancelled,
+        {}, false, nullptr, true);
 }
 }

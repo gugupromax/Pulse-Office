@@ -12,6 +12,10 @@
 
 namespace pulse::office {
 
+inline constexpr wchar_t kNpmCacheSuffix[] = L"\\npm-cache\\_cacache";
+inline constexpr wchar_t kPnpmCacheSuffix[] = L"\\pnpm-cache";
+inline constexpr wchar_t kPipCacheSuffix[] = L"\\pip\\Cache";
+
 struct CleanupCandidate {
     std::wstring relative_path;
     uint64_t bytes = 0;

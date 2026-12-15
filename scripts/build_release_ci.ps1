@@ -14,6 +14,8 @@ if ($LASTEXITCODE -ne 0) { throw 'Extension SDK docs and contracts validation fa
 if ($Channel -eq 'windows') {
     & python -B (Join-Path $repo 'tools/pack_installer/test_pack_workbench.py')
     if ($LASTEXITCODE -ne 0) { throw 'Workbench packaging guard failed before compilation' }
+    & python -B (Join-Path $repo 'tools/pack_installer/test_pack_workbench_exe.py')
+    if ($LASTEXITCODE -ne 0) { throw 'Workbench installer guard failed before compilation' }
 }
 $build = [IO.Path]::GetFullPath((Join-Path $repo $BuildDir))
 if (-not $build.StartsWith($repo + [IO.Path]::DirectorySeparatorChar, [StringComparison]::OrdinalIgnoreCase)) {
@@ -62,11 +64,17 @@ $testNames = @('pulse_rename_ops_test', 'pulse_child_edit_test', 'pulse_localiza
     'pulse_file_lock_test', 'pulse_dialogs_test',
     # AI enhancement pack: catalog/install, JSON, broker, tools, MCP over real pipes.
     'pulse_ai_pack_test', 'pulse_ai_json_test', 'pulse_ai_broker_test', 'pulse_ai_tools_test', 'pulse_ai_mcp_test')
+$workbenchChecks = @{}
 if ($Channel -eq 'windows') {
-    $testNames += @('pulse_context_menu_identity_test', 'pulse_worker_enum_cancel_test', 'pulse_office_save_test')
+    $testNames += @('pulse_context_menu_identity_test', 'pulse_worker_enum_cancel_test', 'pulse_office_save_test',
+        'pulse_sidebar_retired_section_test')
+    $workbenchChecks = @{
+        pulse_pdf_unicode_test = @('--export')
+        pulse_office_duplicates_test = @('--scan-only', (Join-Path $repo 'bench_data/duplicate-ci'))
+    }
 }
 $testTargets = (@('pulse', 'pulse_index_engine_test', 'pulse_index_host_stress',
-    'pulse_preview_test', 'pulse_preview_handler_probe', 'pulse_playback_controls_test', 'pulse_ops_test') + $testNames) -join ' '
+    'pulse_preview_test', 'pulse_preview_handler_probe', 'pulse_playback_controls_test', 'pulse_ops_test') + $testNames + @($workbenchChecks.Keys)) -join ' '
 $testConfiguration = '-DPULSE_WITH_SELFTEST=ON -DPULSE_BUILD_PROGRESS_UI_TESTS=ON'
 if ($SkipTests) {
     Write-Output 'Quick release: reuse local test results; build production only and retain all payload/pack/compatibility checks.'
@@ -93,6 +101,14 @@ if (-not $SkipTests) {
     function Record-ReleaseTestFailure([string]$message) {
         $releaseTestFailures.Add($message)
         Write-Output "[FAIL] $message"
+    }
+    if ($workbenchChecks.Count) {
+        New-Item -ItemType Directory -Path (Join-Path $repo 'bench_data/duplicate-ci') -Force | Out-Null
+        foreach ($testName in $workbenchChecks.Keys) {
+            $testArguments = $workbenchChecks[$testName]
+            & (Join-Path $build "$testName.exe") @testArguments
+            if ($LASTEXITCODE -ne 0) { Record-ReleaseTestFailure "$testName failed" }
+        }
     }
     foreach ($testName in $testNames) {
         & (Join-Path $build "$testName.exe")
@@ -256,19 +272,6 @@ exit /b %errorlevel%
 if ($Channel -eq 'win81') {
     python tools/audit_win81_imports.py $build
     if ($LASTEXITCODE -ne 0) { throw 'Windows 8.1 startup import guard failed' }
-} else {
-    if (-not $env:PULSE_WORKBENCH_OCR_DIR) {
-        if (-not (Test-Path -LiteralPath (Join-Path $build 'ocr-worker'))) {
-            & "$PSScriptRoot/prepare_ocr.ps1" -BuildDir $build
-        }
-        $env:PULSE_WORKBENCH_OCR_DIR = Join-Path $build 'ocr-worker'
-    }
-    if (-not $env:PULSE_WORKBENCH_LIBREOFFICE_DIR) {
-        if (-not (Test-Path -LiteralPath (Join-Path $build 'libreoffice'))) {
-            & "$PSScriptRoot/prepare_libreoffice.ps1" -BuildDir $build
-        }
-        $env:PULSE_WORKBENCH_LIBREOFFICE_DIR = Join-Path $build 'libreoffice'
-    }
 }
 & (Join-Path $repo 'scripts/pack_setup.bat') $build $Channel
 if ($LASTEXITCODE -ne 0) { throw "Release packaging failed for $Channel" }

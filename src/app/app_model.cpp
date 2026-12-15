@@ -2213,71 +2213,10 @@ void AppendOtherCloudEntries(std::vector<SidebarEntry>& cloud) {
     }
 }
 
-std::vector<int> DefaultSidebarOrder() {
-    // Mirrors Explorer's navigation pane: the OneDrive accounts lead, the starred
-    // root follows next to quick access, and the drive list sits near the bottom
-    // ("This PC") with network locations below it. Ids, not positions: the masks
-    // and menus key off them.
-    return { static_cast<int>(SidebarSectionId::Cloud),
-             static_cast<int>(SidebarSectionId::Starred),
-             static_cast<int>(SidebarSectionId::Todo),
-             static_cast<int>(SidebarSectionId::SystemTools),
-             static_cast<int>(SidebarSectionId::QuickAccess),
-             static_cast<int>(SidebarSectionId::Workspaces),
-             static_cast<int>(SidebarSectionId::SavedSearches),
-             static_cast<int>(SidebarSectionId::Tags),
-             static_cast<int>(SidebarSectionId::Drives),
-             static_cast<int>(SidebarSectionId::Networks) };
-}
-
 int SidebarSectionIndex(const ui::WindowViewModel& vm, int section_id) {
     for (int i = 0; i < static_cast<int>(vm.sidebar.size()); ++i)
         if (vm.sidebar[static_cast<size_t>(i)].id == section_id) return i;
     return -1;
-}
-
-std::vector<int> NormalizeSidebarOrder(const std::vector<int>& order) {
-    std::vector<int> out;
-    out.reserve(static_cast<size_t>(kSidebarSectionCount));
-    std::array<bool, static_cast<size_t>(kSidebarSectionCount)> seen{};
-    for (int id : order) {
-        if (id < 0 || id >= kSidebarSectionCount) continue;
-        if (seen[static_cast<size_t>(id)]) continue;
-        seen[static_cast<size_t>(id)] = true;
-        out.push_back(id);
-    }
-    if (out.empty()) return DefaultSidebarOrder();
-    const bool had_todo = seen[static_cast<size_t>(SidebarSectionId::Todo)];
-    const bool had_system_tools = seen[static_cast<size_t>(SidebarSectionId::SystemTools)];
-    for (int id = 0; id < kSidebarSectionCount; ++id) {
-        if (!seen[static_cast<size_t>(id)]) out.push_back(id);
-    }
-    if (!had_todo) {
-        // Existing profiles stored their order before 待办 existed. Put the new
-        // section under 收藏夹 instead of after 网络位置, where it would hide.
-        const auto insert_after = [&](SidebarSectionId anchor) {
-            const auto anchor_at = std::find(out.begin(), out.end(), static_cast<int>(anchor));
-            const auto todo_at = std::find(out.begin(), out.end(), static_cast<int>(SidebarSectionId::Todo));
-            if (anchor_at == out.end() || todo_at == out.end()) return false;
-            ptrdiff_t index = std::distance(out.begin(), anchor_at);
-            if (todo_at < anchor_at) --index;
-            out.erase(todo_at);
-            out.insert(out.begin() + index + 1, static_cast<int>(SidebarSectionId::Todo));
-            return true;
-        };
-        if (!insert_after(SidebarSectionId::Starred)) insert_after(SidebarSectionId::QuickAccess);
-    }
-    if (!had_system_tools) {
-        const auto anchor = std::find(out.begin(), out.end(), static_cast<int>(SidebarSectionId::Todo));
-        const auto tools = std::find(out.begin(), out.end(), static_cast<int>(SidebarSectionId::SystemTools));
-        if (anchor != out.end() && tools != out.end()) {
-            ptrdiff_t index = std::distance(out.begin(), anchor);
-            if (tools < anchor) --index;
-            out.erase(tools);
-            out.insert(out.begin() + index + 1, static_cast<int>(SidebarSectionId::SystemTools));
-        }
-    }
-    return out;
 }
 
 void RefreshSidebarDriveCapacity(std::vector<SidebarEntry>& drives) {
@@ -3442,7 +3381,6 @@ ui::WindowViewModel BuildWindowViewModel(const Pane& pane,
     auto& tags = sections[static_cast<size_t>(SidebarSectionId::Tags)];
     auto& nets = sections[static_cast<size_t>(SidebarSectionId::Networks)];
     auto& starred_section = sections[static_cast<size_t>(SidebarSectionId::Starred)];
-    auto& todo_section = sections[static_cast<size_t>(SidebarSectionId::Todo)];
     auto& system_tools = sections[static_cast<size_t>(SidebarSectionId::SystemTools)];
 
     vm.focused = focused;
@@ -3580,21 +3518,13 @@ ui::WindowViewModel BuildWindowViewModel(const Pane& pane,
         starred_section.items[0].expandable = true;
         starred_section.items[0].expanded = starred_expanded;
     }
-    todo_section = ConvertGroup(l10n::Get(l10n::StringId::TodoSidebarTitle), sidebar.todo, false);
-    todo_section.add_action = ui::SidebarAddAction::AddTodo;
-    todo_section.rail_header = l10n::Get(l10n::StringId::TodoSidebarTitle);
-    todo_section.badge_count = sidebar.todo_open_count;
     system_tools.header = l10n::Get(l10n::StringId::OfficeSystemTools);
     system_tools.rail_header = system_tools.header;
     const struct { l10n::StringId label; const wchar_t* path; const wchar_t* icon; } tools[] = {
         {l10n::StringId::OfficeSystemContext, L"pulse:office-system:context", L"\xE8A7"},
-        {l10n::StringId::OfficeSystemStartup, L"pulse:office-system:startup", L"\xE7E8"},
         {l10n::StringId::OfficeSystemDefaultApps, L"pulse:office-system:default-apps", L"\xE8A7"},
         {l10n::StringId::OfficeSystemMemory, L"pulse:office-system:memory", L"\xEDA2"},
         {l10n::StringId::OfficeSystemCleanup, L"pulse:office-system:cleanup", L"\xE74D"},
-        {l10n::StringId::OfficeSystemUpdate, L"pulse:office-system:update", L"\xE895"},
-        {l10n::StringId::OfficeSystemFirewall, L"pulse:office-system:firewall", L"\xE72E"},
-        {l10n::StringId::OfficeSystemPopup, L"pulse:office-system:popup", L"\xE7BA"},
     };
     for (const auto& tool : tools) {
         ui::SidebarItem item;

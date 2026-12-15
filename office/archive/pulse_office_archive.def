@@ -1,3 +1,0 @@
-LIBRARY pulse_office_archive.dll
-EXPORTS
-    pulse_office_unpack

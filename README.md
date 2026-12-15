@@ -1,6 +1,6 @@
 # Pulse
 
-**当前 Windows x64 候选为 Pulse 文件工作台。** 全盘快搜使用独立 Everything，归档使用独立 7-Zip。运行与安装见[工作台说明](docs/workbench.md)。使用 `build_installer.bat` 构建单独命名的工作台 ZIP。下文旧版安装包及服务说明适用于历史完整版。
+**当前 Windows x64 候选为 Pulse 文件工作台。** 全盘快搜使用独立 Everything，归档使用独立 7-Zip。使用 `build_installer.bat` 构建 EXE 安装器和便携 ZIP。运行与安装见[工作台说明](docs/workbench.md)。下文旧版安装包及服务说明适用于历史完整版。
 
 <img src="assets/pulse-logo.png" alt="Pulse" width="80">
 
@@ -145,10 +145,10 @@ Ctrl+Shift+F 打开高级搜索；Ctrl+Shift+K 打开命令面板，记不住某
 
 | 版本 | 适用系统 | 下载包 |
 | --- | --- | --- |
-| Windows 工作台 | Windows 10 / Windows 11 x64 | `PulseWorkbench-版本-workbench.修订号-windows-x64.zip` |
+| Windows 工作台 | Windows 10 / Windows 11 x64 | `PulseSetup-版本-r修订号-x64.exe` 或 `PulseWorkbench-版本-workbench.修订号-windows-x64.zip` |
 | Windows 8.1 兼容版 | Windows 8.1 x64 | `PulseSetup-版本-win81.exe` |
 
-从 [Releases](https://github.com/jimmgreen/pulse/releases/latest) 下载对应版本。工作台解压即可运行，也可用随包脚本安装到当前用户目录。工作台通过下载新版 ZIP 更新，参见 [工作台使用与构建](docs/workbench.md)。
+工作台用户可运行新版 EXE 升级，便携用户可解压新版 ZIP。参见[工作台使用与构建](docs/workbench.md)。
 
 Windows 8.1 兼容版沿用安装器和签名更新清单。「关于与诊断」中的 **更新并重启** 会校验安装包，等待进行中的任务完成，保存会话后安装并恢复窗口。Windows 所需的管理员确认仍由用户完成。详见 [自动更新与发布](docs/automatic-updates.md)。
 

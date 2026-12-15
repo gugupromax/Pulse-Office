@@ -161,13 +161,13 @@ enum MenuCmd : int {
     CmdCopyToPicked = 5064,
     CmdMoveToPicked = 5065,
     CmdOfficeEdit = 5066,
-    CmdOfficeOcr = 5067,
     CmdOfficeImageConvert = 5068,
     CmdOfficeExtract = 5069,
     CmdOfficeTextConvert = 5070,
-    CmdOfficeDocumentConvert = 5071,
     CmdBrowseSevenZip = 5072,
     CmdWorkbenchGlobalSearch = 5073,
+    CmdOfficePdfTextExport = 5074,
+    CmdOfficeDuplicates = 5075,
     // Selection chip ⋯: 用 <pinned app> 打开 (+ index into AppPrefs::toolbar_apps)
     // and 固定到工具栏 ▸ <suggested app> (+ index into the suggestions listed).
     CmdToolbarAppBase = 5100,

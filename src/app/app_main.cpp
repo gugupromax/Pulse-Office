@@ -235,7 +235,6 @@ namespace pulse::app { bool RunMediaColumnResizeCapture(); }
 #pragma comment(lib, "psapi.lib")
 #include "app_internal.h"
 #include "office_file_panel.h"
-#include "office_todo.h"
 #include "office_system_panel.h"
 #include "extensions/native/command_contributions.h"
 #include "app_network_page.h"
@@ -1772,8 +1771,6 @@ LRESULT CALLBACK WndProcImpl(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam, 
             s->savedSearches.Load();
             SyncSavedSearchSidebar(*s);
             s->places.Load();
-            if (!s->isolatedTest && !s->shot.active && !s->menushot)
-                office::StartPopupMonitoring(false);
             if (!s->isolatedTest || s->isolatedTestPersist)
                 app::AliasStore::Instance().Load(app::GetPulseDataDir() + L"\\aliases.json");
             app::AliasStore::PinyinHook() = [](std::wstring_view name, std::wstring_view query) {
@@ -2013,21 +2010,6 @@ LRESULT CALLBACK WndProcImpl(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam, 
             }
             pulse::extensions::native::WarmCommandProjectionCache(*s);
             RefreshSidebarModel(*s);
-#ifdef PULSE_WITH_TEST_HOOKS
-            if (s->isolatedTest) {
-                // Fixture-only: drive the same functions the sidebar rows call
-                // when synthetic mouse input is unavailable (e.g. a test host).
-                wchar_t todo_action[1024]{};
-                if (GetEnvironmentVariableW(L"PULSE_TEST_TODO_ACTION", todo_action,
-                                            ARRAYSIZE(todo_action)) > 0) {
-                    const std::wstring action(todo_action);
-                    if (action.starts_with(L"add:"))
-                        office::AddTodoText(*s, action.substr(4));
-                    else if (action.starts_with(L"toggle:"))
-                        office::ActivateTodo(*s, L"pulse:todo:" + action.substr(7));
-                }
-            }
-#endif
             if (s->appPrefs.persist) QueueTagAds(*s, {});
             RequestRecycleOccupancy(*s);
             RequestNetworkLocations(*s);
@@ -4450,7 +4432,6 @@ LRESULT CALLBACK WndProcImpl(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam, 
             }
         }
         if (last_window) {
-            office::StopPopupMonitoring();
             pulse::extensions::SetPackageAssociationsCleanupHook(nullptr);
             pulse::extensions::native::ShutdownAssociationsHost();
             extensions::PrepareShutdown();
@@ -6085,9 +6066,9 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, LPWSTR, int nCmdShow) {
                 const int command = _wtoi(menu_run);
                 DispatchMenuCommand(state, command);
                 const ULONGLONG until = GetTickCount64() +
-                    (state.isolatedTest && command == app::CmdOfficeDocumentConvert ? 180000 :
-                     state.isolatedTest && (command == app::CmdOfficeOcr || command == app::CmdOfficeImageConvert ||
-                                            command == app::CmdOfficeTextConvert) ? 15000 : 3000);
+                    (state.isolatedTest && (command == app::CmdOfficeImageConvert ||
+                                            command == app::CmdOfficeTextConvert || command == app::CmdOfficePdfTextExport)
+                        ? 15000 : 3000);
                 while (GetTickCount64() < until) {
                     MSG pending;
                     while (PeekMessageW(&pending, nullptr, 0, 0, PM_REMOVE)) {

@@ -1,10 +1,11 @@
 #include "office_text_convert_ui.h"
 #include "office_text_convert.h"
-#include "office_document.h"
+#include "office_pdf_text.h"
 #include "app_internal.h"
 #include "app_navigation.h"
 #include "../common/localization.h"
 #include "../common/path_utils.h"
+#include "../index/document_reader.h"
 
 #include <algorithm>
 #include <atomic>
@@ -24,11 +25,13 @@ using E = office::TextEncoding;
 constexpr wchar_t kClass[] = L"Pulse.TextConvertDialog";
 constexpr wchar_t kProperty[] = L"Pulse.TextConvertDialog.Window";
 constexpr int kStart = 201, kClose = 202;
+enum class Conversion { Encoding, PdfText };
 struct Job {
     std::atomic_bool cancel{false}, done{false};
     std::atomic<int> processed{0}, converted{0}, failed{0};
     std::mutex mutex;
     std::wstring first_failure;
+    std::wstring pdf_failures;
     std::vector<std::wstring> failed_paths;
 };
 struct Dialog {
@@ -37,11 +40,12 @@ struct Dialog {
          source = nullptr, target_label = nullptr, target = nullptr, hint = nullptr,
          status = nullptr, start = nullptr, close = nullptr;
     float scale = 1.0f;
-    bool running = false, finished = false, document = false;
+    bool running = false, finished = false;
+    Conversion conversion = Conversion::Encoding;
     std::vector<std::wstring> paths;
     std::shared_ptr<Job> job;
 };
-std::vector<std::wstring> SelectedPaths(AppState& state, bool document) {
+std::vector<std::wstring> SelectedPaths(AppState& state, Conversion conversion) {
     const auto* tab = ActiveTab(state);
     if (!tab || !tab->snapshot || tab->loading || !tab->SelectedCount()) return {};
     constexpr std::wstring_view extensions[] = {L".txt", L".md", L".csv", L".tsv", L".log",
@@ -54,10 +58,16 @@ std::vector<std::wstring> SelectedPaths(AppState& state, bool document) {
         if (entry.is_dir || entry.is_reparse || entry.cloud_recall || entry.change_record_only ||
             (entry.attrs & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT | FILE_ATTRIBUTE_OFFLINE))) return {};
         auto path = pulse::path::StripExtendedPathPrefix(EntryFullPath(*tab, index));
-        auto ext = std::filesystem::path(path).extension().wstring();
-        std::transform(ext.begin(), ext.end(), ext.begin(), [](wchar_t ch) { return static_cast<wchar_t>(towlower(ch)); });
-        if (path.empty() || (document ? !office::IsConvertibleDocument(path) :
-            std::find(std::begin(extensions), std::end(extensions), ext) == std::end(extensions))) return {};
+        if (path.empty()) return {};
+        switch (conversion) {
+        case Conversion::Encoding: {
+            auto ext = std::filesystem::path(path).extension().wstring();
+            std::transform(ext.begin(), ext.end(), ext.begin(), [](wchar_t ch) { return static_cast<wchar_t>(towlower(ch)); });
+            if (std::find(std::begin(extensions), std::end(extensions), ext) == std::end(extensions)) return {};
+            break;
+        }
+        case Conversion::PdfText: if (!office::IsPdfTextExportPath(path)) return {}; break;
+        }
         paths.push_back(std::move(path));
     }
     return paths;
@@ -74,7 +84,12 @@ std::wstring CountText(I id, int a, int b = -1) {
     if (b < 0) swprintf_s(buf, fmt.c_str(), a); else swprintf_s(buf, fmt.c_str(), a, b);
     return buf;
 }
-std::wstring ErrorMessage(unsigned long error) {
+std::wstring ErrorMessage(unsigned long error, Conversion conversion) {
+    if (conversion == Conversion::PdfText) {
+        if (error == ERROR_NO_DATA) return l10n::Get(I::OfficePdfTextEmpty);
+        if (error == ERROR_INVALID_PASSWORD) return l10n::Get(I::OfficePdfTextEncrypted);
+        if (error == ERROR_BAD_FORMAT) return l10n::Get(I::OfficePdfTextBadFormat);
+    }
     wchar_t* message = nullptr;
     const DWORD count = FormatMessageW(FORMAT_MESSAGE_ALLOCATE_BUFFER | FORMAT_MESSAGE_FROM_SYSTEM |
         FORMAT_MESSAGE_IGNORE_INSERTS, nullptr, error, 0, reinterpret_cast<wchar_t*>(&message), 0, nullptr);
@@ -88,7 +103,7 @@ void Layout(HWND hwnd, const Dialog& d) {
     const auto px = [s = d.scale](int n) { return static_cast<int>(std::lround(n * s)); };
     const int margin = px(16), width = (std::max)(1, static_cast<int>(r.right) - 2 * margin);
     MoveWindow(d.header, margin, px(14), width, px(22), TRUE);
-    MoveWindow(d.files, margin, px(40), width, px(100), TRUE);
+    MoveWindow(d.files, margin, px(40), width, px(d.conversion == Conversion::PdfText ? 167 : 100), TRUE);
     MoveWindow(d.source_label, margin, px(150), px(130), px(22), TRUE);
     MoveWindow(d.source, margin + px(135), px(147), width - px(135), px(200), TRUE);
     MoveWindow(d.target_label, margin, px(183), px(130), px(22), TRUE);
@@ -103,9 +118,11 @@ void Start(HWND hwnd, Dialog& d) {
     constexpr E values[] = {E::Auto, E::Utf8, E::Utf8Bom, E::Utf16Le, E::Utf16Be, E::Gb18030};
     const auto source = SendMessageW(d.source, CB_GETCURSEL, 0, 0);
     const auto target = SendMessageW(d.target, CB_GETCURSEL, 0, 0);
-    if (!d.document && (source < 0 || source >= 6 || target < 0 || target >= 5)) return;
+    const bool encoding = d.conversion == Conversion::Encoding;
+    if (encoding && (source < 0 || source >= 6 || target < 0 || target >= 5)) return;
     auto job = std::make_shared<Job>(); d.job = job; d.running = true;
-    EnableWindow(d.start, FALSE); EnableWindow(d.close, FALSE);
+    EnableWindow(d.start, FALSE); EnableWindow(d.close, d.conversion == Conversion::PdfText);
+    if (d.conversion == Conversion::PdfText) SetWindowTextW(d.close, l10n::Get(I::Cancel).c_str());
     EnableWindow(d.source, FALSE); EnableWindow(d.target, FALSE);
     if (!SetTimer(hwnd, 1, 120, nullptr)) {
         d.job.reset(); d.running = false;
@@ -114,22 +131,30 @@ void Start(HWND hwnd, Dialog& d) {
         return;
     }
     try {
-        std::thread([job, paths = d.paths, document = d.document,
-                     from = values[d.document ? 0 : source], to = values[d.document ? 1 : target + 1]] {
+        std::thread([job, paths = d.paths, conversion = d.conversion,
+                     from = values[encoding ? source : 0], to = values[encoding ? target + 1 : 1]] {
+            index::DocumentReadSession pdf_session;
             for (const auto& path : paths) {
                 if (job->cancel.load()) break;
                 unsigned long error = ERROR_GEN_FAILURE;
                 try {
-                    error = document ? office::ConvertDocumentToPdf(path, &job->cancel).error :
-                        office::ConvertTextFile(path, from, to, &job->cancel).error;
+                    switch (conversion) {
+                    case Conversion::Encoding: error = office::ConvertTextFile(path, from, to, &job->cancel).error; break;
+                    case Conversion::PdfText: error = office::ExportPdfText(path, &job->cancel).error; break;
+                    }
                 } catch (...) { error = ERROR_NOT_ENOUGH_MEMORY; }
+                if (error == ERROR_CANCELLED && job->cancel.load()) break;
                 if (error == 0) job->converted.fetch_add(1);
                 else {
                     job->failed.fetch_add(1);
                     std::lock_guard lock(job->mutex);
                     job->failed_paths.push_back(path);
-                    if (job->first_failure.empty())
-                        job->first_failure = std::filesystem::path(path).filename().wstring() + L": " + ErrorMessage(error);
+                    if (conversion == Conversion::PdfText) {
+                        if (!job->pdf_failures.empty()) job->pdf_failures += L"\r\n";
+                        job->pdf_failures += std::filesystem::path(path).filename().wstring() + L": " + ErrorMessage(error, conversion);
+                    } else if (job->first_failure.empty()) {
+                        job->first_failure = std::filesystem::path(path).filename().wstring() + L": " + ErrorMessage(error, conversion);
+                    }
                 }
                 job->processed.fetch_add(1);
             }
@@ -152,19 +177,27 @@ LRESULT CALLBACK Proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                 SetWindowTextW(d->status, CountText(I::OfficeImageConvertWorking, d->job->processed.load(), static_cast<int>(d->paths.size())).c_str());
             } else {
                 KillTimer(hwnd, 1);
-                auto status = CountText(I::OfficeFilesConvertDone, d->job->converted.load(), d->job->failed.load());
+                const bool pdf = d->conversion == Conversion::PdfText;
+                const bool cancelled = pdf && d->job->cancel.load() &&
+                    d->job->processed.load() < static_cast<int>(d->paths.size());
+                auto status = CountText(cancelled ? I::OfficePdfTextCancelled : I::OfficeFilesConvertDone,
+                    d->job->converted.load(), d->job->failed.load());
                 { std::lock_guard lock(d->job->mutex);
                     if (!d->job->first_failure.empty()) status += L"\n" + d->job->first_failure;
+                    if (!d->job->pdf_failures.empty()) SetWindowTextW(d->files, d->job->pdf_failures.c_str());
                     d->paths = std::move(d->job->failed_paths);
                 }
                 SetWindowTextW(d->status, status.c_str());
                 const bool changed = d->job->converted.load() > 0;
-                d->job.reset(); d->running = false; d->finished = d->paths.empty();
+                d->job.reset(); d->running = false; d->finished = cancelled || d->paths.empty();
                 EnableWindow(d->close, TRUE);
+                if (pdf) SetWindowTextW(d->close, l10n::Get(I::Close).c_str());
                 if (!d->finished) {
-                    std::wstring names;
-                    for (const auto& path : d->paths) { if (!names.empty()) names += L"\r\n"; names += std::filesystem::path(path).filename().wstring(); }
-                    SetWindowTextW(d->files, names.c_str());
+                    if (!pdf) {
+                        std::wstring names;
+                        for (const auto& path : d->paths) { if (!names.empty()) names += L"\r\n"; names += std::filesystem::path(path).filename().wstring(); }
+                        SetWindowTextW(d->files, names.c_str());
+                    }
                     SetWindowTextW(d->header, CountText(I::SelectedCountFormat, static_cast<int>(d->paths.size())).c_str());
                     EnableWindow(d->source, TRUE); EnableWindow(d->target, TRUE); EnableWindow(d->start, TRUE);
                 }
@@ -177,7 +210,13 @@ LRESULT CALLBACK Proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         if (LOWORD(wp) == kStart) { Start(hwnd, *d); return 0; }
         if (LOWORD(wp) == kClose || LOWORD(wp) == IDCANCEL) { SendMessageW(hwnd, WM_CLOSE, 0, 0); return 0; }
         break;
-    case WM_CLOSE: if (!d->running) DestroyWindow(hwnd); return 0;
+    case WM_CLOSE:
+        if (!d->running) DestroyWindow(hwnd);
+        else if (d->conversion == Conversion::PdfText) {
+            d->job->cancel.store(true);
+            EnableWindow(d->close, FALSE);
+        }
+        return 0;
     case WM_NCDESTROY: {
         if (d->job) d->job->cancel.store(true);
         const HWND owner = d->owner;
@@ -188,11 +227,11 @@ LRESULT CALLBACK Proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     return DefWindowProcW(hwnd, msg, wp, lp);
 }
 }
-bool CanConvertTextFiles(AppState& state) { return !SelectedPaths(state, false).empty(); }
-bool CanConvertDocuments(AppState& state) { return !SelectedPaths(state, true).empty(); }
-static void OpenConversion(AppState& state, bool document) {
+bool CanConvertTextFiles(AppState& state) { return !SelectedPaths(state, Conversion::Encoding).empty(); }
+bool CanExportPdfText(AppState& state) { return !SelectedPaths(state, Conversion::PdfText).empty(); }
+static void OpenConversion(AppState& state, Conversion conversion) {
     if (const auto existing = static_cast<HWND>(GetPropW(state.hwnd, kProperty))) { SetForegroundWindow(existing); return; }
-    auto paths = SelectedPaths(state, document); if (paths.empty()) return;
+    auto paths = SelectedPaths(state, conversion); if (paths.empty()) return;
     static const ATOM atom = [] { WNDCLASSW wc{}; wc.lpfnWndProc = Proc; wc.hInstance = GetModuleHandleW(nullptr);
         wc.hCursor = LoadCursorW(nullptr, IDC_ARROW); wc.hbrBackground = GetSysColorBrush(COLOR_WINDOW);
         wc.lpszClassName = kClass; return RegisterClassW(&wc); }();
@@ -200,18 +239,20 @@ static void OpenConversion(AppState& state, bool document) {
     RECT owner{}; GetWindowRect(state.hwnd, &owner);
     const float scale = state.scale > 0 ? state.scale : 1;
     const int width = static_cast<int>(std::lround(560 * scale)), height = static_cast<int>(std::lround(420 * scale));
-    HWND hwnd = CreateWindowExW(WS_EX_DLGMODALFRAME, kClass, l10n::Get(document ? I::OfficeDocumentConvert : I::OfficeTextConvert).c_str(),
+    const auto title = conversion == Conversion::PdfText ? I::OfficePdfTextExport : I::OfficeTextConvert;
+    const auto hint = conversion == Conversion::PdfText ? I::OfficePdfTextHint : I::OfficeTextHint;
+    HWND hwnd = CreateWindowExW(WS_EX_DLGMODALFRAME, kClass, l10n::Get(title).c_str(),
         WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_CLIPCHILDREN, owner.left + (owner.right - owner.left - width) / 2,
         owner.top + (owner.bottom - owner.top - height) / 2, width, height, state.hwnd, nullptr, GetModuleHandleW(nullptr), nullptr);
     if (!hwnd) return;
-    auto d = std::make_unique<Dialog>(); d->state = &state; d->owner = state.hwnd; d->scale = scale; d->document = document; d->paths = std::move(paths);
+    auto d = std::make_unique<Dialog>(); d->state = &state; d->owner = state.hwnd; d->scale = scale; d->conversion = conversion; d->paths = std::move(paths);
     d->header = Control(hwnd, L"STATIC", CountText(I::SelectedCountFormat, static_cast<int>(d->paths.size())), SS_LEFT);
     d->files = Control(hwnd, L"EDIT", L"", WS_VSCROLL | ES_MULTILINE | ES_AUTOVSCROLL | ES_READONLY, 0, WS_EX_CLIENTEDGE);
     d->source_label = Control(hwnd, L"STATIC", l10n::Get(I::OfficeTextSource), SS_LEFT);
     d->source = Control(hwnd, L"COMBOBOX", L"", WS_TABSTOP | CBS_DROPDOWNLIST | WS_VSCROLL);
     d->target_label = Control(hwnd, L"STATIC", l10n::Get(I::OfficeTextTarget), SS_LEFT);
     d->target = Control(hwnd, L"COMBOBOX", L"", WS_TABSTOP | CBS_DROPDOWNLIST | WS_VSCROLL);
-    d->hint = Control(hwnd, L"STATIC", l10n::Get(document ? I::OfficeDocumentHint : I::OfficeTextHint), SS_LEFT);
+    d->hint = Control(hwnd, L"STATIC", l10n::Get(hint), SS_LEFT);
     d->status = Control(hwnd, L"STATIC", L"", SS_LEFT);
     d->start = Control(hwnd, L"BUTTON", l10n::Get(I::OfficeImageConvertStart), WS_TABSTOP | BS_DEFPUSHBUTTON, kStart);
     d->close = Control(hwnd, L"BUTTON", l10n::Get(I::Cancel), WS_TABSTOP | BS_PUSHBUTTON, kClose);
@@ -223,11 +264,11 @@ static void OpenConversion(AppState& state, bool document) {
     constexpr const wchar_t* names[] = {L"UTF-8", L"UTF-8 BOM", L"UTF-16 LE", L"UTF-16 BE", L"GB18030"};
     for (const auto* name : names) { SendMessageW(d->source, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(name)); SendMessageW(d->target, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(name)); }
     SendMessageW(d->source, CB_SETCURSEL, 0, 0); SendMessageW(d->target, CB_SETCURSEL, 0, 0);
-    if (document) { ShowWindow(d->source_label, SW_HIDE); ShowWindow(d->source, SW_HIDE);
+    if (conversion != Conversion::Encoding) { ShowWindow(d->source_label, SW_HIDE); ShowWindow(d->source, SW_HIDE);
         ShowWindow(d->target_label, SW_HIDE); ShowWindow(d->target, SW_HIDE); }
     Layout(hwnd, *d); SetWindowLongPtrW(hwnd, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(d.get()));
     d.release(); EnableWindow(state.hwnd, FALSE); ShowWindow(hwnd, SW_SHOW); UpdateWindow(hwnd); SetForegroundWindow(hwnd);
 }
-void OpenTextConversion(AppState& state) { OpenConversion(state, false); }
-void OpenDocumentConversion(AppState& state) { OpenConversion(state, true); }
+void OpenTextConversion(AppState& state) { OpenConversion(state, Conversion::Encoding); }
+void OpenPdfTextExport(AppState& state) { OpenConversion(state, Conversion::PdfText); }
 } // namespace pulse

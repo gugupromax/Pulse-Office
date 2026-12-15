@@ -1,5 +1,4 @@
 #include "../app/office_file_data.h"
-#include "../app/office_todo_store.h"
 #include "../common/utf8_file.h"
 
 #include <cstdio>
@@ -124,32 +123,7 @@ void CheckDocuments(const fs::path& root) {
         "partial Win32 replacement failure leaves both recovery files");
 }
 
-void CheckTodos(const fs::path& root) {
-    const auto path = (root / L"todos.json").wstring();
-    TodoList first;
-    const auto first_id = AddTodo(first, L"Existing");
-    if (!first_id || !SaveTodos(path, first)) {
-        Check(false, "prepare to-do store");
-        return;
-    }
-    auto next = first;
-    const auto next_id = AddTodo(next, L"New");
-    SetTodoDone(next, first_id, true);
-    const auto lock = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr,
-        OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
-    const bool rejected = !CommitTodos(path, first, std::move(next));
-    if (lock != INVALID_HANDLE_VALUE) CloseHandle(lock);
-    const auto unchanged = LoadTodos(path);
-    Check(lock != INVALID_HANDLE_VALUE && rejected && first.items.size() == 1 &&
-        !first.items.front().done && first.next_id == next_id &&
-        unchanged.items.size() == 1 && !unchanged.items.front().done && unchanged.next_id == next_id,
-        "failed to-do commit preserves both the current model and the disk file");
-    const bool retried = CommitTodos(path, first, std::move(next));
-    const auto loaded = LoadTodos(path);
-    Check(retried && first.items.size() == 2 && first.items.front().done &&
-        loaded.items.size() == 2 && loaded.items.front().done && loaded.items.back().id == next_id,
-        "the same to-do changes commit after the destination unlocks");
-}
+
 }
 
 int wmain() {
@@ -159,7 +133,6 @@ int wmain() {
     const auto root = fs::absolute(fs::path(L"bench_data") / (std::wstring(L"office_save_") + tag));
     if (!fs::create_directories(root)) return 2;
     CheckDocuments(root);
-    CheckTodos(root);
     if (failures) {
         std::wprintf(L"[INFO] Fixture retained at %ls\n", root.c_str());
         return 1;

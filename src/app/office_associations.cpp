@@ -165,6 +165,14 @@ HRESULT ReadHandlers(const std::wstring& extension, std::vector<AssociationApp>&
 
 } // namespace
 
+bool IsMissingAssociationExecutable(const std::wstring& executable) {
+    if (!IsFullPath(executable) || executable[1] != L':' ||
+        GetDriveTypeW(executable.substr(0, 3).c_str()) != DRIVE_FIXED) return false;
+    if (GetFileAttributesW(executable.c_str()) != INVALID_FILE_ATTRIBUTES) return false;
+    const auto error = GetLastError();
+    return error == ERROR_FILE_NOT_FOUND || error == ERROR_PATH_NOT_FOUND;
+}
+
 FileAssociationExtensions ListFileAssociationExtensions() {
     FileAssociationExtensions result;
     auto status = EnumExtensions(HKEY_CLASSES_ROOT, result.extensions);

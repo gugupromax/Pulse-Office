@@ -56,7 +56,7 @@ $archive = Join-Path $repo "dist\PulseWorkbench-$version-workbench.$revision-win
 & "$PSScriptRoot/archive_symbols.ps1" -BuildDir 'build' -Workbench
 
 $buildId = (Get-Content -LiteralPath (Join-Path $buildPath "pulse_build_id.txt") -TotalCount 1).Trim()
-$hashArtifacts = @($archive)
+$hashArtifacts = @($archive, (Join-Path $repo "dist\PulseSetup-$version-r$revision-x64.exe"))
 foreach ($name in $PulseWorkbenchExecutables) { $hashArtifacts += Join-Path $buildPath $name }
 $hashArtifacts += @(Get-ChildItem -LiteralPath $contentDist, $aiDist -Filter "*.lzms" | ForEach-Object { $_.FullName })
 $hashes = foreach ($path in $hashArtifacts) {

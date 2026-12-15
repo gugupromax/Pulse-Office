@@ -31,4 +31,8 @@ bool ReadSearchableDocument(const std::wstring& path, uint64_t maximum_bytes,
                             const std::function<bool()>& cancelled = {},
                             std::wstring_view stop_needle = {}, bool case_sensitive = false,
                             DocumentReadMetrics* metrics = nullptr);
+// Extracts the PDF text layer with PDFium. Empty and encrypted documents are
+// reported as ERROR_NO_DATA and ERROR_INVALID_PASSWORD, respectively.
+bool ReadPdfTextForExport(const std::wstring& path, std::wstring& output, DWORD& error,
+                          const std::function<bool()>& cancelled);
 }

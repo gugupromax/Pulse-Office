@@ -2,10 +2,9 @@
 
 namespace pulse {
 struct AppState;
-enum class OfficeFileAction { Edit, Ocr };
 
-bool CanOpenOfficeFile(AppState& state, OfficeFileAction action);
-void OpenOfficeFile(AppState& state, OfficeFileAction action);
+bool CanOpenOfficeFile(AppState& state);
+void OpenOfficeFile(AppState& state);
 bool SyncOfficeFilePanel(AppState& state);
 bool CanCloseOfficeFilePanel(AppState& state);
 void CloseOfficeFilePanel(AppState& state);

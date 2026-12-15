@@ -49,6 +49,7 @@ jobs:
           if ('${{ matrix.channel }}' -eq 'windows') {
             $revision = (Get-Content cmake/workbench-revision.txt -Raw).Trim()
             "asset=PulseWorkbench-$version-workbench.$revision-windows-x64.zip" >> $env:GITHUB_OUTPUT
+            "setup=PulseSetup-$version-r$revision-x64.exe" >> $env:GITHUB_OUTPUT
           } else {
             "asset=PulseSetup-$version-win81.exe" >> $env:GITHUB_OUTPUT
           }
@@ -56,6 +57,13 @@ jobs:
         if: matrix.channel == 'windows'
         with:
           python-version: '3.12'
+      - name: Locate or install NSIS on the Windows runner
+        if: matrix.channel == 'windows'
+        shell: pwsh
+        run: |
+          if (!(Test-Path "${env:ProgramFiles(x86)}\NSIS\makensis.exe") -and !(Get-Command makensis -ErrorAction SilentlyContinue)) {
+            choco install nsis -y --no-progress
+          }
       - name: Build and verify release payload
         shell: pwsh
         env:
@@ -68,6 +76,12 @@ jobs:
         with:
           name: distribution-${{ matrix.channel }}
           path: dist/${{ steps.release.outputs.asset }}
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: matrix.channel == 'windows'
+        with:
+          name: distribution-windows-setup
+          path: dist/${{ steps.release.outputs.setup }}
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
         with:

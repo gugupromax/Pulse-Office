@@ -1,4 +1,4 @@
-# Modified from Pulse v1.0.62 to bundle the Office archive library. See NOTICE.
+# Modified from Pulse v1.0.62 for Pulse Office. See NOTICE.
 cmake_minimum_required(VERSION 3.25)
 file(STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/version.txt" PULSE_VERSION LIMIT_COUNT 1)
 project(Pulse VERSION ${PULSE_VERSION} LANGUAGES C CXX)
@@ -124,11 +124,12 @@ endif()
 file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/generated")
 configure_file(cmake/pulse_version.h.in generated/pulse_version.h @ONLY)
 
-set(PULSE_DEFAULT_UPDATE_MANIFEST "https://github.com/jimmgreen/pulse/releases/latest/download/update-manifest.json")
+set(PULSE_DEFAULT_UPDATE_MANIFEST "")
+set(PULSE_DEFAULT_UPDATE_PUBLIC_KEY "")
 if(PULSE_WIN81_CANDIDATE)
     set(PULSE_DEFAULT_UPDATE_MANIFEST "https://github.com/jimmgreen/pulse/releases/latest/download/update-manifest-win81.json")
+    file(STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/cmake/update-public-key.txt" PULSE_DEFAULT_UPDATE_PUBLIC_KEY LIMIT_COUNT 1)
 endif()
-file(STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/cmake/update-public-key.txt" PULSE_DEFAULT_UPDATE_PUBLIC_KEY LIMIT_COUNT 1)
 set(PULSE_UPDATE_MANIFEST_URL "${PULSE_DEFAULT_UPDATE_MANIFEST}" CACHE STRING
     "HTTPS URL for the signed update manifest (empty disables update checks)")
 set(PULSE_UPDATE_PUBLIC_KEY_HEX "${PULSE_DEFAULT_UPDATE_PUBLIC_KEY}" CACHE STRING
@@ -145,7 +146,10 @@ if(NOT PULSE_UPDATE_MANIFEST_URL STREQUAL "" OR
         message(FATAL_ERROR
             "PULSE_UPDATE_PUBLIC_KEY_HEX must be a 65-byte uncompressed P-256 point")
     endif()
-    set(PULSE_UPDATE_ENABLED_VALUE 1)
+    # Older Workbench build trees may still cache the original installer URL.
+    if(PULSE_WIN81_CANDIDATE)
+        set(PULSE_UPDATE_ENABLED_VALUE 1)
+    endif()
 endif()
 configure_file(cmake/pulse_update_config.h.in generated/pulse_update_config.h @ONLY)
 
@@ -632,19 +636,6 @@ endif()
 list(APPEND PULSE_APP_SOURCES src/index/network_agent_client.cpp)
 if(PULSE_APP_SOURCES)
     add_executable(pulse WIN32 ${PULSE_APP_SOURCES})
-    set(PULSE_OFFICE_OCR_WORKER_DIR "" CACHE PATH "Directory containing the built offline OCR worker")
-    if(PULSE_OFFICE_OCR_WORKER_DIR)
-        if(NOT EXISTS "${PULSE_OFFICE_OCR_WORKER_DIR}/ocr-worker.exe" OR
-           NOT IS_DIRECTORY "${PULSE_OFFICE_OCR_WORKER_DIR}/_internal")
-            message(FATAL_ERROR "PULSE_OFFICE_OCR_WORKER_DIR requires the complete built OCR worker directory")
-        endif()
-        add_custom_command(TARGET pulse POST_BUILD
-            COMMAND ${CMAKE_COMMAND} -E copy_directory "${PULSE_OFFICE_OCR_WORKER_DIR}" "$<TARGET_FILE_DIR:pulse>/ocr-worker"
-            COMMAND ${CMAKE_COMMAND} -E copy_if_different
-                "${CMAKE_CURRENT_SOURCE_DIR}/office/ocr/LICENSE"
-                "${CMAKE_CURRENT_SOURCE_DIR}/office/ocr/NOTICE" "$<TARGET_FILE_DIR:pulse>/ocr-worker"
-            VERBATIM)
-    endif()
     target_sources(pulse PRIVATE extensions/7zip/text.cpp)
     target_link_libraries(pulse PRIVATE pulse_picker_archive_client)
     # The assistant's answers are Markdown, parsed by the same md4c as Quick Look.
@@ -1894,7 +1885,8 @@ add_executable(pulse_network_worker_audit_test src/bench/network_worker_audit_te
     src/index/index_config.cpp src/index/index_query.cpp src/index/search_kinds.cpp
     src/index/index_shard.cpp src/index/change_tracking.cpp src/index/filename_pinyin.cpp)
 target_link_libraries(pulse_network_worker_audit_test PRIVATE shell32 mpr advapi32 pulse_runtime_log)
-add_executable(pulse_pdf_unicode_test src/bench/pdf_unicode_test.cpp src/index/pdfium_text.cpp)
+add_executable(pulse_pdf_unicode_test src/bench/pdf_unicode_test.cpp src/index/pdfium_text.cpp
+    src/app/office_pdf_text.cpp src/app/office_text_convert.cpp src/app/extensions/transfer_snapshot.cpp)
 
 get_target_property(transfer_audit_sources pulse_ops_test SOURCES)
 list(FILTER transfer_audit_sources EXCLUDE REGEX "(ops_test_main|retry_template_test).cpp$")
@@ -3526,8 +3518,20 @@ target_link_libraries(pulse_office_native_view_test PRIVATE pulse_runtime_log)
 target_sources(pulse_office_native_view_test PRIVATE src/bench/preview_integrity_strings.rc)
 
 add_executable(pulse_office_save_test EXCLUDE_FROM_ALL
-    src/bench/office_save_test.cpp src/app/office_todo_store.cpp src/common/json_value.cpp)
+    src/bench/office_save_test.cpp)
 target_link_libraries(pulse_office_save_test PRIVATE ole32)
+
+add_executable(pulse_office_image_test EXCLUDE_FROM_ALL
+    src/bench/office_image_test.cpp src/app/office_image.cpp)
+target_link_libraries(pulse_office_image_test PRIVATE ole32 windowscodecs)
+
+add_executable(pulse_office_cleanup_cache_test EXCLUDE_FROM_ALL
+    src/bench/office_cleanup_cache_test.cpp src/app/office_cleanup.cpp)
+
+add_executable(pulse_office_association_status_test EXCLUDE_FROM_ALL
+    src/bench/office_association_status_test.cpp src/app/office_associations.cpp)
+target_link_libraries(pulse_office_association_status_test PRIVATE ole32 shell32 shlwapi)
+
 
 # Fluent menu pictograms share the store vector paths, including standalone tests.
 get_target_property(store_menu_sources pulse_menu_mnemonic_test SOURCES)
@@ -3752,3 +3756,12 @@ add_executable(pulse_picker_details_tree_test EXCLUDE_FROM_ALL
     src/bench/picker_details_tree_test.cpp src/ui/folder_picker_model.cpp)
 
 include(cmake/CalcSearchTests.cmake)
+
+# Exact duplicate finder: synthetic fixtures only; pass a dedicated fixture parent.
+add_executable(pulse_office_duplicates_test EXCLUDE_FROM_ALL
+    src/bench/office_duplicates_test.cpp src/app/office_duplicates.cpp src/ops/elevated_delete.cpp)
+target_link_libraries(pulse_office_duplicates_test PRIVATE bcrypt ole32 shell32 uuid)
+
+# Sidebar removal must not renumber persisted section masks.
+add_executable(pulse_sidebar_retired_section_test EXCLUDE_FROM_ALL
+    src/bench/sidebar_retired_section_test.cpp src/app/sidebar_section_order.cpp)

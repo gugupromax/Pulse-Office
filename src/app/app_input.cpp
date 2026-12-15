@@ -39,7 +39,6 @@
 #include "window_arrange_ui.h"
 #include "app_updates.h"
 #include "app_internal.h"
-#include "office_todo.h"
 #include "office_system_tools.h"
 #include "button_press_hover.h"
 #include "global_search_controller.h"
@@ -3804,10 +3803,6 @@ static LRESULT DispatchLButtonDown(AppState* s, HWND hwnd, UINT msg, WPARAM wPar
             return 0;
         }
         if (HandlePaneLayoutClick(*s, hit)) return 0;
-        if (hit.region == ui::HitTestResult::SidebarItem && office::IsTodoPath(hit.path)) {
-            office::ActivateTodo(*s, hit.path);
-            return 0;
-        }
         if (hit.region == ui::HitTestResult::SidebarItem && office::IsSystemToolPath(hit.path)) {
             office::OpenSystemTool(*s, hit.path);
             return 0;
@@ -4800,8 +4795,6 @@ static LRESULT DispatchLButtonDown(AppState* s, HWND hwnd, UINT msg, WPARAM wPar
                 POINT point{ mx, my };
                 ClientToScreen(hwnd, &point);
                 ShowQuickAccessAddMenu(*s, point);
-            } else if (hit.sidebar_action == ui::SidebarAddAction::AddTodo) {
-                office::AddTodo(*s);
             }
         } else if (hit.region == ui::HitTestResult::SidebarHeader) {
             // Arm the header drag; a release without movement still folds the
@@ -5953,9 +5946,6 @@ LRESULT HandleRButtonUp(AppState* s, HWND hwnd, UINT msg, WPARAM wParam, LPARAM 
             shown = true;
         } else if (hit.region == ui::HitTestResult::SidebarItem && office::IsSystemToolPath(hit.path)) {
             return 0;
-        } else if (hit.region == ui::HitTestResult::SidebarItem && office::IsTodoPath(hit.path)) {
-            office::ShowTodoMenu(*s, hit.path, sp);
-            shown = true;
         } else if (hit.region == ui::HitTestResult::SidebarItem) {
             // The 项目 row of the repository the tab is in: its Git menu.
             if (ShowGitProjectMenu(*s, hit.path, sp)) {

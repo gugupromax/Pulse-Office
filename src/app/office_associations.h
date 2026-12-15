@@ -33,6 +33,7 @@ struct FileAssociationExtensions {
 // Read-only Windows registry and Shell queries. Run on an I/O worker.
 FileAssociationExtensions ListFileAssociationExtensions();
 FileAssociations QueryFileAssociations(std::wstring_view extension);
+bool IsMissingAssociationExecutable(const std::wstring& executable);
 
 // Opens the Windows UI where the user can choose a new default. Call in response
 // to an explicit click. A successful HRESULT means the settings UI was launched.

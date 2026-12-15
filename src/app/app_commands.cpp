@@ -68,6 +68,7 @@
 #include "session.h"
 #include "context_menu.h"
 #include "office_file_panel.h"
+#include "office_duplicates_ui.h"
 #include "office_image_convert.h"
 #include "office_text_convert_ui.h"
 #include "actions/action_registry.h"
@@ -1731,7 +1732,8 @@ void DispatchMenuCommand(AppState& s, int cmd) {
     }
     const bool needs_files=cmd==app::CmdProperties || cmd==app::CmdOpenPath || cmd==app::CmdOpenInNewTab || cmd==app::CmdOpenNativeExplorer || cmd==app::CmdRename ||
         cmd==app::CmdGroupIntoFolder || cmd==app::CmdDissolveFolder || cmd==app::CmdSetAlias ||
-        cmd==app::CmdOfficeEdit || cmd==app::CmdOfficeOcr || cmd==app::CmdOfficeImageConvert || cmd==app::CmdOfficeTextConvert || cmd==app::CmdOfficeDocumentConvert || cmd==app::CmdOfficeExtract || cmd==app::CmdBrowseSevenZip ||
+        cmd==app::CmdOfficeEdit || cmd==app::CmdOfficeImageConvert || cmd==app::CmdOfficeTextConvert ||
+        cmd==app::CmdOfficePdfTextExport || cmd==app::CmdOfficeDuplicates || cmd==app::CmdOfficeExtract || cmd==app::CmdBrowseSevenZip ||
         cmd==app::CmdCompressZip;
     if(needs_files && DeferContentSelection(s,[cmd](AppState& v){DispatchMenuCommand(v,cmd);})) return;
     if (cmd >= app::CmdViewBase && cmd < app::CmdViewBase + 8) {
@@ -1746,11 +1748,11 @@ void DispatchMenuCommand(AppState& s, int cmd) {
     case app::CmdCompressZip:
         CompressSelection(s);
         break;
-    case app::CmdOfficeEdit: OpenOfficeFile(s, OfficeFileAction::Edit); break;
-    case app::CmdOfficeOcr: OpenOfficeFile(s, OfficeFileAction::Ocr); break;
+    case app::CmdOfficeEdit: OpenOfficeFile(s); break;
     case app::CmdOfficeImageConvert: OpenImageConversion(s); break;
     case app::CmdOfficeTextConvert: OpenTextConversion(s); break;
-    case app::CmdOfficeDocumentConvert: OpenDocumentConversion(s); break;
+    case app::CmdOfficePdfTextExport: OpenPdfTextExport(s); break;
+    case app::CmdOfficeDuplicates: OpenOfficeDuplicates(s); break;
     case app::CmdOfficeExtract: OpenOfficeArchive(s); break;
     case app::CmdBrowseSevenZip: OpenOfficeArchive(s, true); break;
     case app::CmdWorkbenchGlobalSearch: ShowGlobalSearchWithQuery(s, {}); break;
@@ -2472,16 +2474,16 @@ std::vector<ui::FluentMenuItem> BuildFinderItemMenu(
         AdaptItemMenu(s, items, caps);
         if (caps.kind == app::SelectionKind::Files) {
             std::vector<ui::FluentMenuItem> office;
-            if (CanOpenOfficeFile(s, OfficeFileAction::Edit))
+            if (CanFindOfficeDuplicates(s))
+                office.push_back(VerbRow(app::CmdOfficeDuplicates, l10n::Get(l10n::StringId::OfficeDupTitle), L"\xE8C8"));
+            if (CanOpenOfficeFile(s))
                 office.push_back(VerbRow(app::CmdOfficeEdit, l10n::Get(l10n::StringId::OfficeEditFile), L"\xE70F"));
-            if (CanOpenOfficeFile(s, OfficeFileAction::Ocr))
-                office.push_back(VerbRow(app::CmdOfficeOcr, l10n::Get(l10n::StringId::OfficeRecognizeText), L"\xE8A5"));
             if (CanConvertImages(s))
                 office.push_back(VerbRow(app::CmdOfficeImageConvert, l10n::Get(l10n::StringId::OfficeImageConvert), L"\xE91B"));
             if (CanConvertTextFiles(s))
                 office.push_back(VerbRow(app::CmdOfficeTextConvert, l10n::Get(l10n::StringId::OfficeTextConvert), L"\xE8A5"));
-            if (CanConvertDocuments(s))
-                office.push_back(VerbRow(app::CmdOfficeDocumentConvert, l10n::Get(l10n::StringId::OfficeDocumentConvert), L"\xEA90"));
+            if (CanExportPdfText(s))
+                office.push_back(VerbRow(app::CmdOfficePdfTextExport, l10n::Get(l10n::StringId::OfficePdfTextExport), L"\xE8A5"));
             if (CanExtractOfficeArchive(s)) {
                 office.push_back(VerbRow(app::CmdOfficeExtract, l10n::Get(l10n::StringId::WorkbenchSevenZipExtract), L"\xE8B7"));
                 office.push_back(VerbRow(app::CmdBrowseSevenZip, l10n::Get(l10n::StringId::WorkbenchSevenZipOpen), L"\xE838"));

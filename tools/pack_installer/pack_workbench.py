@@ -6,16 +6,10 @@ from pathlib import Path
 import tempfile
 import zipfile
 
-from check_workbench_runtime import (
-    LIBREOFFICE_FILES, OCR_FILES, check_libreoffice, check_ocr, require_files,
-)
-
 root = Path(__file__).resolve().parents[2]
 parser = argparse.ArgumentParser()
 parser.add_argument("--build", type=Path, required=True)
 parser.add_argument("--support", type=Path)
-parser.add_argument("--ocr-dir", type=Path, required=True)
-parser.add_argument("--libreoffice-dir", type=Path, required=True)
 parser.add_argument("--out", type=Path)
 args = parser.parse_args()
 version = (root / "version.txt").read_text().strip()
@@ -23,8 +17,6 @@ revision = (root / "cmake/workbench-revision.txt").read_text().strip()
 version += f"-workbench.{revision}"
 output = args.out or root / "dist" / f"PulseWorkbench-{version}-windows-x64.zip"
 support = args.support or args.build
-require_files(args.ocr_dir, OCR_FILES, "OCR")
-require_files(args.libreoffice_dir, LIBREOFFICE_FILES, "LibreOffice")
 files = {}
 for name in ("pulse.exe", "Pulse.Preview.exe", "Pulse.AI.exe", "Pulse.Content.exe", "Pulse.Document.exe",
              "pulse_elevated.exe", "pulse_shell.exe", "pulse_hotkey_broker.exe", "lumatext.dll", "pdfium.dll"):
@@ -39,9 +31,6 @@ for name in ("pulse.exe", "Pulse.Preview.exe", "Pulse.AI.exe", "Pulse.Content.ex
 for name, location in (
     ("Pulse-Office/LICENSE", "LICENSE"),
     ("Pulse-Office/NOTICE", "NOTICE"),
-    ("MultiTool-Office/LICENSE", "office/ocr/LICENSE"),
-    ("MultiTool-Office/NOTICE", "office/ocr/NOTICE"),
-    ("MultiTool-Office/THIRD-PARTY-NOTICES.txt", "office/ocr/THIRD-PARTY-NOTICES.txt"),
     ("ib-pinyin/LICENSE.txt", "third_party/ib-pinyin-cpp/LICENSE.txt"),
     ("md4c/LICENSE.md", "third_party/md4c/LICENSE.md"),
 ):
@@ -53,13 +42,6 @@ for category in ("PDFium", "LumaText"):
         raise SystemExit(f"Missing notices: {folder}")
     for path in notices:
         files[f"app/licenses/{category}/{path.relative_to(folder).as_posix()}"] = path
-for name, folder in (("ocr-worker", args.ocr_dir), ("libreoffice", args.libreoffice_dir)):
-    for path in folder.rglob("*"):
-        if path.is_file() and path.suffix.lower() != ".msi":
-            files[f"app/{name}/{path.relative_to(folder).as_posix()}"] = path
-
-check_ocr(args.ocr_dir)
-check_libreoffice(args.libreoffice_dir)
 
 
 def digest(path):

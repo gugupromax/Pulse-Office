@@ -590,7 +590,7 @@ struct SidebarItem {
     bool ellipsize = false;         // a long label ends in an ellipsis instead of clipping
 };
 
-enum class SidebarAddAction { None, CreateTag, AddNetwork, AddQuickAccess, NewTab, SaveWorkspace, PinToApp, AddTodo };
+enum class SidebarAddAction { None, CreateTag, AddNetwork, AddQuickAccess, NewTab, SaveWorkspace, PinToApp };
 
 struct SidebarGroup {
     // Logical section id (pulse::app::SidebarSectionId). Collapse/hide masks and

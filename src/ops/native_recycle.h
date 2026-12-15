@@ -727,7 +727,8 @@ inline NativeRecycleResult RecycleItemNative(const std::wstring& source, uint64_
                                              const ScanProgressFn& on_progress = {},
                                              bool emit_shell_notify = true,
                                              const std::wstring& bin_dir_override = {},
-                                             const std::wstring& cached_bin_dir = {}) {
+                                             const std::wstring& cached_bin_dir = {},
+                                             HANDLE authorized_source = INVALID_HANDLE_VALUE) {
     NativeRecycleResult out;
     out.metrics.bin_max_bytes = max_bytes;
     if (cancel.load()) {
@@ -856,6 +857,7 @@ inline NativeRecycleResult RecycleItemNative(const std::wstring& source, uint64_
     const std::wstring ext = detail::ExtractExtension(plain);
     std::wstring i_path, r_path, ext_i_path, ext_r_path;
     HANDLE i_handle = INVALID_HANDLE_VALUE;
+    std::vector<BYTE> pinned_rename;
     DWORD last_create_err = ERROR_SUCCESS;
     for (int attempt = 0; attempt < 32; ++attempt) {
         const std::wstring tag = detail::GenerateSixCharTag();
@@ -863,6 +865,19 @@ inline NativeRecycleResult RecycleItemNative(const std::wstring& source, uint64_
         r_path = bin_dir + L"\\$R" + tag + ext;
         ext_i_path = detail::ExtendedPath(i_path);
         ext_r_path = detail::ExtendedPath(r_path);
+        if (authorized_source != INVALID_HANDLE_VALUE) {
+            // Allocate the rename buffer and receipt before creating metadata
+            // or moving the file. Successful pinned moves cannot lose their
+            // receipt to a later allocation failure.
+            out.recycled_payload = r_path;
+            const size_t name_bytes = ext_r_path.size() * sizeof(wchar_t);
+            pinned_rename.resize(sizeof(FILE_RENAME_INFO) + name_bytes);
+            auto* rename = reinterpret_cast<FILE_RENAME_INFO*>(pinned_rename.data());
+            rename->ReplaceIfExists = FALSE;
+            rename->RootDirectory = nullptr;
+            rename->FileNameLength = static_cast<DWORD>(name_bytes);
+            memcpy(rename->FileName, ext_r_path.data(), name_bytes);
+        }
         if (GetFileAttributesW(ext_r_path.c_str()) != INVALID_FILE_ATTRIBUTES) continue;
         i_handle = CreateFileW(ext_i_path.c_str(), GENERIC_WRITE, 0, nullptr,
                                CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
@@ -894,7 +909,16 @@ inline NativeRecycleResult RecycleItemNative(const std::wstring& source, uint64_
 
     // 3. O(1) atomic same-volume rename into $R.
     const ULONGLONG move_start = GetTickCount64();
-    const BOOL moved = MoveFileExW(ext_source.c_str(), ext_r_path.c_str(), 0);
+    // Optional caller-held DELETE handle pins an explicitly verified object.
+    // It must deny writes/deletes; rename that object rather than resolving a
+    // possibly replaced source path. Never replace an existing bin payload.
+    BOOL moved = FALSE;
+    if (authorized_source != INVALID_HANDLE_VALUE) {
+        moved = SetFileInformationByHandle(authorized_source, FileRenameInfo, pinned_rename.data(),
+                                          static_cast<DWORD>(pinned_rename.size()));
+    } else {
+        moved = MoveFileExW(ext_source.c_str(), ext_r_path.c_str(), 0);
+    }
     const DWORD move_err = moved ? ERROR_SUCCESS : GetLastError();
     out.metrics.move_ms = GetTickCount64() - move_start;
 
@@ -920,7 +944,7 @@ inline NativeRecycleResult RecycleItemNative(const std::wstring& source, uint64_
     out.handled = true;
     out.mutated = true;
     out.hr = S_OK;
-    out.recycled_payload = r_path;
+    if (authorized_source == INVALID_HANDLE_VALUE) out.recycled_payload = r_path;
     out.metrics.used_native = true;
 
     if (emit_shell_notify) {

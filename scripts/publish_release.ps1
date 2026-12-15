@@ -12,7 +12,8 @@ $base = "https://github.com/$repository/releases/download/$tag"
 $revision = (Get-Content cmake/workbench-revision.txt -Raw).Trim()
 $workbench = "PulseWorkbench-$version-workbench.$revision-windows-x64.zip"
 $win81 = "PulseSetup-$version-win81.exe"
-$distributions = @("dist/$workbench", "dist/$win81")
+$setup = "PulseSetup-$version-r$revision-x64.exe"
+$distributions = @("dist/$setup", "dist/$workbench", "dist/$win81")
 foreach ($file in $distributions) {
     if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { throw "Missing release package: $file" }
 }
@@ -68,10 +69,10 @@ $notesPath = 'dist/release-notes.md'
 
 | 系统 | 下载包 |
 | --- | --- |
-| **Windows 10 / Windows 11 工作台** | [$workbench]($base/$workbench) |
+| **Windows 10 / Windows 11 工作台** | [$setup]($base/$setup) 或 [便携 ZIP]($base/$workbench) |
 | **Windows 8.1 兼容版** | [$win81]($base/$win81) |
 
-Windows 10 / 11 工作台解压后可直接运行 app\pulse.exe，或运行随包的 Install-PulseWorkbench.cmd 安装到当前用户目录。工作台通过下载新版 ZIP 更新。原 Windows 10 / 11 安装版用户也可手动下载工作台。
+Windows 10 / 11 用户可运行 EXE 安装或升级工作台。便携版解压后可直接运行 app\pulse.exe。
 
 ## 本次更新
 

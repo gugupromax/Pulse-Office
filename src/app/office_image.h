@@ -4,7 +4,7 @@
 
 namespace pulse::office {
 
-enum class ImageOutputFormat { Png, Jpeg, Webp };
+enum class ImageOutputFormat { Png, Jpeg, Webp, Tiff, Bmp };
 
 // Decoded input formats offered in the file context menu.
 bool IsConvertibleImage(const std::wstring& path);

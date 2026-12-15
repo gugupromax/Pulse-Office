@@ -66,12 +66,13 @@ DWORD Extract(const std::wstring& path, uint64_t maximum_bytes, std::wstring& bo
         hr = pulse::index::ExtractOfficeFilter(path, body, stop_needle, case_sensitive);
     } else if (ext == L".pdf") {
         const bool filter_only = begin.engine == 2;
+        const bool for_export = (request.flags & pulse::index::document::kExportPdfText) != 0;
         if (!filter_only) {
-            try { hr = pulse::index::ExtractPdfiumText(file, file_bytes, body, stop_needle, case_sensitive, metrics); }
+            try { hr = pulse::index::ExtractPdfiumText(file, file_bytes, body, stop_needle, case_sensitive, metrics, for_export); }
             catch (const std::bad_alloc&) { hr = E_OUTOFMEMORY; }
         }
         // Retry compatibility failures, not ordinary nonmatches or image-only documents.
-        const bool fallback = !filter_only && begin.config_mode != 1 &&
+        const bool fallback = !for_export && !filter_only && begin.config_mode != 1 &&
             (hr == HRESULT_FROM_WIN32(ERROR_MOD_NOT_FOUND) ||
              hr == HRESULT_FROM_WIN32(ERROR_BAD_FORMAT) || hr == HRESULT_FROM_WIN32(ERROR_READ_FAULT));
         if (filter_only || fallback) {
@@ -116,7 +117,8 @@ int wmain(int argc, wchar_t** argv) {
         Request request;
         if (!ReadAll(input, &request, sizeof(request))) return 0;
         if (request.magic != kMagic || !request.path_chars || request.path_chars > 32767 ||
-            request.maximum_bytes > kMaximumFileBytes || request.stop_needle_chars > 4096 || request.flags > 3 ||
+            request.maximum_bytes > kMaximumFileBytes || request.stop_needle_chars > 4096 || request.flags > kExportPdfText ||
+            (request.flags == kExportPdfText && request.stop_needle_chars != 0) ||
             request.expected_config > 3 || ((request.flags & 2) ?
                 (request.expected_config != 0 || request.override_engine != 2) : request.override_engine != 0)) return 3;
         std::wstring path(request.path_chars, L'\0');
@@ -134,7 +136,9 @@ int wmain(int argc, wchar_t** argv) {
             begin.config_mode = PdfEngineMode();
             const auto dot = path.find_last_of(L'.');
             const bool pdf = dot != std::wstring::npos && _wcsicmp(path.c_str() + dot, L".pdf") == 0;
-            begin.engine = pdf ? ((request.override_engine == 2 || begin.config_mode == 2) ? 2u : 1u) : 0u;
+            const bool for_export = (request.flags & kExportPdfText) != 0;
+            if (for_export && !pdf) return 3;
+            begin.engine = pdf ? (!for_export && (request.override_engine == 2 || begin.config_mode == 2) ? 2u : 1u) : 0u;
             bool began = false;
             const auto cpu_start = pulse::index::DocumentCpuMicros();
             try { response.error = Extract(path, request.maximum_bytes, body, response.file_bytes, stop_needle,

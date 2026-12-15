@@ -3,10 +3,10 @@
 #include "app_internal.h"
 #include "../common/localization.h"
 #include "../common/path_utils.h"
-#include "../ops/clipboard.h"
 #include "../ui/ui_renderer.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <commctrl.h>
 #include <filesystem>
@@ -23,16 +23,14 @@ constexpr UINT_PTR kJobTimer = 1;
 constexpr int kPrimaryButton = 101;
 constexpr int kCloseButton = 102;
 
-enum class JobKind { Read, Save, Ocr };
+enum class JobKind { Read, Save };
 
 struct Job {
-    std::atomic_bool cancelled{false};
     std::atomic_bool complete{false};
     JobKind kind;
     office::SaveOutcome saved;
     bool read = false;
     office::Document document;
-    std::wstring recognized;
 };
 
 struct Panel {
@@ -43,7 +41,6 @@ struct Panel {
     HWND primary = nullptr;
     HWND close = nullptr;
     std::wstring path;
-    OfficeFileAction action = OfficeFileAction::Edit;
     office::Document document;
     std::shared_ptr<Job> job;
     RECT bounds{};
@@ -51,7 +48,7 @@ struct Panel {
     bool ready = false;
 };
 
-std::wstring Candidate(AppState& s, OfficeFileAction action) {
+std::wstring Candidate(AppState& s) {
     const auto* tab = ActiveTab(s);
     if (!tab || !tab->snapshot || tab->loading || tab->SelectedCount() != 1) return {};
     const auto selected = tab->SelectedIndices();
@@ -67,14 +64,8 @@ std::wstring Candidate(AppState& s, OfficeFileAction action) {
     if (display.size() < 4 || display[1] != L':' || display[2] != L'\\') return {};
     const auto ext = std::filesystem::path(entry.name).extension().wstring();
     const auto is = [&](const wchar_t* expected) { return _wcsicmp(ext.c_str(), expected) == 0; };
-    if (action == OfficeFileAction::Edit) {
-        if ((entry.attrs & FILE_ATTRIBUTE_READONLY) || entry.size > 1024 * 1024 ||
-            !(is(L".txt") || is(L".md") || is(L".markdown"))) return {};
-    } else {
-        if (office::OcrWorkerPath().empty() ||
-            !(is(L".pdf") || is(L".png") || is(L".jpg") || is(L".jpeg") ||
-              is(L".bmp") || is(L".tif") || is(L".tiff"))) return {};
-    }
+    if ((entry.attrs & FILE_ATTRIBUTE_READONLY) || entry.size > 1024 * 1024 ||
+        !(is(L".txt") || is(L".md") || is(L".markdown"))) return {};
     return path;
 }
 
@@ -87,8 +78,7 @@ std::wstring EditText(HWND edit) {
 
 bool CloseAllowed(const Panel& panel) {
     if (panel.job && panel.job->kind == JobKind::Save) return false;
-    if (panel.action != OfficeFileAction::Edit || !panel.ready ||
-        EditText(panel.text) == panel.document.text) return true;
+    if (!panel.ready || EditText(panel.text) == panel.document.text) return true;
     const auto caption = l10n::Get(StringId::OfficeEditFile);
     const auto message = l10n::Get(StringId::OfficeDiscardEdit);
     return MessageBoxW(panel.owner, message.c_str(), caption.c_str(),
@@ -135,20 +125,6 @@ void FinishJob(HWND hwnd, Panel& panel) {
                 MB_OK | MB_ICONWARNING);
         }
         return;
-    case JobKind::Ocr:
-        if (!job->read) {
-            Status(panel, StringId::OfficeOcrFailed);
-            return;
-        }
-        if (job->recognized.empty()) {
-            Status(panel, StringId::OfficeNoText);
-            return;
-        }
-        SetWindowTextW(panel.text, job->recognized.c_str());
-        SetWindowTextW(panel.status, L"");
-        panel.ready = true;
-        EnableWindow(panel.primary, TRUE);
-        return;
     }
 }
 
@@ -160,7 +136,7 @@ void BeginJob(HWND hwnd, Panel& panel, JobKind kind, std::wstring text = {}) {
     EnableWindow(panel.primary, FALSE);
     SendMessageW(panel.text, EM_SETREADONLY, TRUE, 0);
     EnableWindow(panel.close, kind != JobKind::Save);
-    Status(panel, kind == JobKind::Ocr ? StringId::OfficeOcrWorking : StringId::PickerLoading);
+    Status(panel, StringId::PickerLoading);
     SetTimer(hwnd, kJobTimer, 40, nullptr);
     try {
         std::thread([job, path = panel.path, text = std::move(text)] {
@@ -168,7 +144,6 @@ void BeginJob(HWND hwnd, Panel& panel, JobKind kind, std::wstring text = {}) {
                 switch (job->kind) {
                 case JobKind::Read: job->read = office::LoadDocument(path, job->document); break;
                 case JobKind::Save: job->saved = office::SaveDocument(path, job->document, text); break;
-                case JobKind::Ocr: job->read = office::RecognizeText(path, job->cancelled, job->recognized); break;
                 }
             } catch (...) {
                 job->read = false;
@@ -184,9 +159,7 @@ void BeginJob(HWND hwnd, Panel& panel, JobKind kind, std::wstring text = {}) {
 void DoPrimary(HWND hwnd, Panel& panel) {
     if (!panel.ready || panel.job) return;
     auto text = EditText(panel.text);
-    if (panel.action == OfficeFileAction::Ocr) {
-        ops::WriteClipboardText(text);
-    } else if (text == panel.document.text) {
+    if (text == panel.document.text) {
         DestroyWindow(hwnd);
     } else {
         BeginJob(hwnd, panel, JobKind::Save, std::move(text));
@@ -221,7 +194,7 @@ LRESULT CALLBACK EditKeys(HWND edit, UINT message, WPARAM key, LPARAM args, UINT
     }
     if (message == WM_KEYDOWN && key == 'S' && (GetKeyState(VK_CONTROL) < 0)) {
         const auto* state = reinterpret_cast<Panel*>(GetWindowLongPtrW(panel, GWLP_USERDATA));
-        if (state && state->action == OfficeFileAction::Edit) {
+        if (state) {
             SendMessageW(panel, WM_COMMAND, kPrimaryButton, 0);
             return 0;
         }
@@ -245,7 +218,6 @@ LRESULT CALLBACK PanelProc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam
         if (CloseAllowed(*panel)) DestroyWindow(hwnd);
         return 0;
     case WM_NCDESTROY: {
-        if (panel->job) panel->job->cancelled.store(true);
         const HWND owner = panel->owner;
         RemovePropW(owner, kPanelProperty);
         SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0);
@@ -268,8 +240,8 @@ HWND CreateControl(HWND parent, const wchar_t* class_name, const std::wstring& c
 
 }
 
-bool CanOpenOfficeFile(AppState& s, OfficeFileAction action) {
-    return !Candidate(s, action).empty();
+bool CanOpenOfficeFile(AppState& s) {
+    return !Candidate(s).empty();
 }
 
 bool CanCloseOfficeFilePanel(AppState& s) {
@@ -282,8 +254,8 @@ void CloseOfficeFilePanel(AppState& s) {
     if (const auto hwnd = static_cast<HWND>(GetPropW(s.hwnd, kPanelProperty))) DestroyWindow(hwnd);
 }
 
-void OpenOfficeFile(AppState& s, OfficeFileAction action) {
-    auto path = Candidate(s, action);
+void OpenOfficeFile(AppState& s) {
+    auto path = Candidate(s);
     if (path.empty() || !CanCloseOfficeFilePanel(s)) return;
     CloseOfficeFilePanel(s);
 
@@ -304,13 +276,11 @@ void OpenOfficeFile(AppState& s, OfficeFileAction action) {
     panel->owner = s.hwnd;
     panel->scale = s.scale;
     panel->path = std::move(path);
-    panel->action = action;
     panel->header = CreateControl(hwnd, L"STATIC", std::filesystem::path(panel->path).filename().wstring(), SS_ENDELLIPSIS);
     panel->status = CreateControl(hwnd, L"STATIC", L"", SS_LEFT);
     panel->text = CreateControl(hwnd, L"EDIT", L"",
         WS_TABSTOP | WS_VSCROLL | ES_MULTILINE | ES_AUTOVSCROLL | ES_WANTRETURN | ES_READONLY, 0, WS_EX_CLIENTEDGE);
-    panel->primary = CreateControl(hwnd, L"BUTTON",
-        l10n::Get(action == OfficeFileAction::Edit ? StringId::Save : StringId::Copy),
+    panel->primary = CreateControl(hwnd, L"BUTTON", l10n::Get(StringId::Save),
         WS_TABSTOP | BS_PUSHBUTTON, kPrimaryButton);
     panel->close = CreateControl(hwnd, L"BUTTON", l10n::Get(StringId::Close), WS_TABSTOP | BS_PUSHBUTTON, kCloseButton);
     if (!panel->header || !panel->status || !panel->text || !panel->primary || !panel->close ||
@@ -326,7 +296,7 @@ void OpenOfficeFile(AppState& s, OfficeFileAction action) {
     s.showDetailsPanel = true;
     s.renderer.SetDetailsPanelVisible(true);
     InvalidateRect(s.hwnd, nullptr, FALSE);
-    BeginJob(hwnd, *active, action == OfficeFileAction::Edit ? JobKind::Read : JobKind::Ocr);
+    BeginJob(hwnd, *active, JobKind::Read);
 }
 
 bool SyncOfficeFilePanel(AppState& s) {

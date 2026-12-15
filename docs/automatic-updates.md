@@ -2,7 +2,7 @@
 
 源码与发布页：<https://github.com/jimmgreen/pulse>。
 
-本页的客户端更新流程适用于 Windows 8.1 兼容安装版。Windows 10 / 11 工作台通过下载新版 ZIP 更新，见 [工作台说明](workbench.md)。
+本页的客户端更新流程适用于 Windows 8.1 兼容安装版。Windows 10 / 11 工作台通过新版 EXE 或便携 ZIP 手动更新，见[工作台说明](workbench.md)。
 
 从 1.0.3 开始，客户端启动约 15 秒后检查更新，持续运行时每 6 小时再检查一次。检查在后台进行；有新版本时显示可点击的提示，同一运行会话不会重复提示同一个版本。
 
@@ -36,7 +36,7 @@ GitHub Actions 的 **Build and publish Pulse** 工作流会构建、测试并打
 
 | 客户端 | 下载包 | 更新方式 |
 | --- | --- | --- |
-| Windows 10 / Windows 11 x64 工作台 | `PulseWorkbench-版本-workbench.修订号-windows-x64.zip` | 下载新版 ZIP |
+| Windows 10 / Windows 11 x64 工作台 | `PulseSetup-版本-r修订号-x64.exe` 或便携 ZIP | 手动更新 |
 | Windows 8.1 x64 | `PulseSetup-版本-win81.exe` | `update-manifest-win81.json` |
 
 工作台修订号存放在 `cmake/workbench-revision.txt`。新版 Windows 10 / 11 工作台与原机器安装版采用不同的交付方式，原安装版用户可以手动下载工作台。

@@ -1,5 +1,5 @@
 @echo off
-rem Pack a Release build as a Workbench ZIP or a Windows 8.1 setup EXE.
+rem Build the Windows installer and portable ZIP or the Windows 8.1 installer.
 rem usage: scripts\pack_setup.bat <build dir> <windows|win81> [x86 dialog build dir]
 setlocal
 cd /d "%~dp0.."
@@ -10,10 +10,12 @@ set "PULSE_DIALOG_BUILD_X86=%~3"
 if not defined PULSE_BUILD_DIR set "PULSE_BUILD_DIR=build"
 if not defined PULSE_CHANNEL set "PULSE_CHANNEL=windows"
 if /i not "%PULSE_CHANNEL%"=="windows" goto win81
-if not defined PULSE_WORKBENCH_OCR_DIR set "PULSE_WORKBENCH_OCR_DIR=%CD%\output\dependencies\ocr-worker"
-if not defined PULSE_WORKBENCH_LIBREOFFICE_DIR set "PULSE_WORKBENCH_LIBREOFFICE_DIR=%CD%\output\dependencies\libreoffice"
 powershell -NoProfile -ExecutionPolicy Bypass -File "%CD%\scripts\check_release_payload.ps1" -BuildDir "%PULSE_BUILD_DIR%" || exit /b 1
-python -B tools\pack_installer\pack_workbench.py --build "%PULSE_BUILD_DIR%" --ocr-dir "%PULSE_WORKBENCH_OCR_DIR%" --libreoffice-dir "%PULSE_WORKBENCH_LIBREOFFICE_DIR%"
+set /p PULSE_VERSION=<version.txt
+set /p PULSE_REVISION=<cmake\workbench-revision.txt
+set "PULSE_ZIP=%CD%\dist\PulseWorkbench-%PULSE_VERSION%-workbench.%PULSE_REVISION%-windows-x64.zip"
+python -B tools\pack_installer\pack_workbench.py --build "%PULSE_BUILD_DIR%" --out "%PULSE_ZIP%" || exit /b 1
+python -B tools\pack_installer\pack_workbench_exe.py --zip "%PULSE_ZIP%" --out "%CD%\dist\PulseSetup-%PULSE_VERSION%-r%PULSE_REVISION%-x64.exe"
 exit /b %errorlevel%
 
 :win81

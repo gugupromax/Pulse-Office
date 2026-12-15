@@ -1,5 +1,6 @@
 #include "../app/update_checker.h"
 #include "../app/update_transport.h"
+#include "pulse_update_config.h"
 
 #include <cstdio>
 #include <fstream>
@@ -188,6 +189,10 @@ bool TestFallback() {
 
 int main(int argc, char** argv) {
     using namespace pulse::app;
+    if (UpdateChecker::Enabled() != (PULSE_UPDATE_ENABLED != 0)) {
+        std::fprintf(stderr, "Update checker disagrees with the configured release channel.\n");
+        return 1;
+    }
     if (!TestFallback()) return 1;
     if (argc == 2 && std::string_view(argv[1]) == "--check-live") {
         HWND window = CreateWindowExW(0, L"STATIC", L"Update check test", 0, 0, 0, 0, 0,

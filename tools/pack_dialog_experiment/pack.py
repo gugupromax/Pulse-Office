@@ -48,7 +48,7 @@ APP_CONTRACT = {'manifest': 1, 'kind': 'AppRuntime'}
 APP_REQUIRED = ['pulse.exe', 'lumatext.dll', 'pulse_shell.exe']
 APP_OPTIONAL = {'pulse.ai.exe', 'pulse.content.exe', 'pulse.document.exe', 'pulse.index.exe',
                 'pulse_hotkey_broker.exe', 'pulse_start_pin.dll', 'pulse_integration.exe',
-                'pulse_explorer_bridge.exe', 'pulse_office_archive.dll'}  # office_archive.cpp: on-demand fallback
+                'pulse_explorer_bridge.exe', 'pulse_office_archive.dll'}  # compatibility for historical explicit runtime manifests only
 ARCHIVE_COMPONENTS = {'pulse_7zip.dll', 'pulse_7zip_worker.exe', '7z.dll'}
 
 
